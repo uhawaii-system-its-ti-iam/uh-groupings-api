@@ -3,7 +3,9 @@ package edu.hawaii.its.api.service;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
@@ -33,6 +35,23 @@ public class PathFilter {
     public static Predicate<String> onlyGroupingPaths() {
         return pathHasInclude().negate()
                 .and(pathHasBasis().negate().and(pathHasExclude().negate().and(pathHasOwner().negate())));
+    }
+
+    /**
+     * From all the group paths a subject is listed in, the paths of the groupings the subject is a member of.
+     * Grouper lists a member of a grouping in the grouping's own path, the composite (basis + include) - exclude, so
+     * the member is also listed in the grouping's basis or include. The subject is also listed in groups that are
+     * not groupings, such as the groups that make up a basis, and none of these has a basis or include that lists
+     * the subject, so they are left out.
+     */
+    public static List<String> memberGroupingPaths(List<String> groupPaths) {
+        Set<String> basisOrIncludeParents = groupPaths.stream()
+                .filter(pathHasBasis().or(pathHasInclude()))
+                .map(PathFilter::parentGroupingPath)
+                .collect(Collectors.toSet());
+        return groupPaths.stream()
+                .filter(onlyGroupingPaths().and(basisOrIncludeParents::contains))
+                .collect(Collectors.toList());
     }
 
     public static String parentGroupingPath(String group) {

@@ -8,10 +8,12 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import edu.hawaii.its.api.controller.WithMockUhAdmin;
 import edu.hawaii.its.api.groupings.ManageSubjectResults;
 import edu.hawaii.its.api.type.ManageSubjectResult;
+import edu.hawaii.its.api.type.MembershipResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -58,6 +60,9 @@ public class TestMembershipService {
 
     @Autowired
     private MembershipService membershipService;
+
+    @Autowired
+    private GroupingsService groupingsService;
 
     @Autowired
     private GrouperService grouperService;
@@ -107,6 +112,34 @@ public class TestMembershipService {
         }
 
         grouperService.addMember(ADMIN, GROUPING_BASIS, testUids.get(0));
+    }
+
+    /**
+     * The admins group is not a grouping, so a user listed in it must not get it as a membership. Every membership
+     * must be a grouping or a curated grouping.
+     */
+    @Test
+    public void membershipResultsListsOnlyGroupingsTest() {
+        String testUid = testUids.get(0);
+        grouperService.addMember(ADMIN, GROUPING_INCLUDE, testUid);
+        grouperService.addMember(ADMIN, GROUPING_ADMINS, testUid);
+        try {
+            List<String> paths = membershipService.membershipResults(testUid).getResults().stream()
+                    .map(MembershipResult::getPath)
+                    .collect(Collectors.toList());
+
+            assertTrue(paths.contains(GROUPING));
+            assertFalse(paths.contains(GROUPING_ADMINS));
+            List<String> groupingPaths = groupingsService.groupingPaths();
+            List<String> curatedPaths = groupingsService.curatedGroupings();
+            for (String path : paths) {
+                assertTrue(groupingPaths.contains(path) || curatedPaths.contains(path),
+                        path + " is neither a grouping nor a curated grouping");
+            }
+        } finally {
+            grouperService.removeMember(ADMIN, GROUPING_ADMINS, testUid);
+            grouperService.removeMember(ADMIN, GROUPING_INCLUDE, testUid);
+        }
     }
 
     @Test

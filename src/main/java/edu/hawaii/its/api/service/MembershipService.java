@@ -1,6 +1,6 @@
 package edu.hawaii.its.api.service;
 
-import static edu.hawaii.its.api.service.PathFilter.onlyGroupingPaths;
+import static edu.hawaii.its.api.service.PathFilter.memberGroupingPaths;
 import static edu.hawaii.its.api.service.PathFilter.nameGroupingPath;
 import static edu.hawaii.its.api.service.PathFilter.parentGroupingPath;
 import static edu.hawaii.its.api.service.PathFilter.parentGroupingPaths;
@@ -61,10 +61,10 @@ public class MembershipService {
         if (uhUuid.isEmpty()) {
             throw new UhIdentifierNotFoundException(currentUser);
         }
-        // Get all group paths the user is a member of from Grouper
+        // Get all group paths the user is listed in from Grouper, which include groups that are not groupings
         List<String> allGroupPaths = groupingsService.allGroupPaths(currentUser);
-        // Filter to get only composite grouping paths
-        List<String> groupingMembershipPaths = groupingsService.filterGroupPaths(allGroupPaths, onlyGroupingPaths());
+        // Keep only the composite paths of the groupings the user is a member of
+        List<String> groupingMembershipPaths = memberGroupingPaths(allGroupPaths);
         // Get all basis and include paths to check the opt-out attribute.
         List<String> basisAndInclude =
                 groupingsService.filterGroupPaths(allGroupPaths, pathHasBasis().or(pathHasInclude()));
