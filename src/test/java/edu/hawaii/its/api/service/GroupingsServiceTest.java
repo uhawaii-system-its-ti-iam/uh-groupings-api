@@ -7,6 +7,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.Set;
+
 import edu.hawaii.its.api.groupings.GroupingPaths;
 import edu.hawaii.its.api.wrapper.GroupAttributeResults;
 
@@ -95,6 +97,20 @@ class GroupingsServiceTest {
         groupingsService.paginatedAdminGroupingPaths(1, 25, null);
 
         verify(grouperService, times(2)).groupAttributeResults("trio");
+    }
+
+    @Test
+    void cachedGroupingPathsComeFromTheCachedCatalog() {
+        when(grouperService.groupAttributeResults("trio")).thenReturn(catalog(
+                group("apps:test1", "description-test1"),
+                group("apps:test2", "description-test2")));
+
+        Set<String> first = groupingsService.cachedGroupingPaths();
+        Set<String> second = groupingsService.cachedGroupingPaths();
+
+        assertEquals(Set.of("apps:test1", "apps:test2"), first);
+        assertEquals(first, second);
+        verify(grouperService, times(1)).groupAttributeResults("trio");
     }
 
     private GroupAttributeResults catalog(WsGroup... groups) {

@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -98,6 +99,14 @@ class MembershipServiceTest {
                 });
     }
 
+    /**
+     * Stub the paths of all the groupings, which the service checks the
+     * user's grouping-shaped paths against.
+     */
+    private void stubGroupingPaths(String... groupingPaths) {
+        when(groupingsService.cachedGroupingPaths()).thenReturn(new HashSet<>(Arrays.asList(groupingPaths)));
+    }
+
     @Test
     void membershipResultsThrowsWhenUhIdentifierNotFound() {
         when(subjectService.getValidUhUuid(CURRENT_USER, CURRENT_USER)).thenReturn("");
@@ -123,6 +132,7 @@ class MembershipServiceTest {
                 .thenReturn(Arrays.asList(GROUPING_PATH, BASIS_PATH, INCLUDE_PATH));
         stubRealPathFiltering();
         when(groupingsService.curatedGroupings()).thenReturn(new ArrayList<>());
+        stubGroupingPaths(GROUPING_PATH);
         when(membershipGrouping.getGroupPath()).thenReturn(GROUPING_PATH);
         when(membershipGrouping.getDescription()).thenReturn(GROUPING_DESCRIPTION);
         when(groupPathService.getValidGroupings(anyList()))
@@ -158,6 +168,7 @@ class MembershipServiceTest {
                 .thenReturn(Arrays.asList(BASIS_PATH, EXCLUDE_PATH));
         stubRealPathFiltering();
         when(groupingsService.curatedGroupings()).thenReturn(new ArrayList<>());
+        stubGroupingPaths(GROUPING_PATH);
         when(groupPathService.getValidGroupings(Collections.emptyList()))
                 .thenReturn(Collections.emptyList());
         when(groupingsService.optOutEnabledGroupingPaths(anyList()))
@@ -178,6 +189,7 @@ class MembershipServiceTest {
                 .thenReturn(Arrays.asList(GROUPING_PATH, BASIS_PATH, INCLUDE_PATH));
         stubRealPathFiltering();
         when(groupingsService.curatedGroupings()).thenReturn(new ArrayList<>());
+        stubGroupingPaths(GROUPING_PATH);
         when(membershipGrouping.getGroupPath()).thenReturn(GROUPING_PATH);
         when(membershipGrouping.getDescription()).thenReturn(GROUPING_DESCRIPTION);
         when(groupPathService.getValidGroupings(anyList()))
@@ -197,6 +209,7 @@ class MembershipServiceTest {
                 .thenReturn(Arrays.asList(GROUPING_PATH, BASIS_PATH, INCLUDE_PATH));
         stubRealPathFiltering();
         when(groupingsService.curatedGroupings()).thenReturn(new ArrayList<>());
+        stubGroupingPaths(GROUPING_PATH);
         when(membershipGrouping.getGroupPath()).thenReturn(GROUPING_PATH);
         when(membershipGrouping.getDescription()).thenReturn(GROUPING_DESCRIPTION);
         when(groupPathService.getValidGroupings(anyList()))
@@ -225,6 +238,7 @@ class MembershipServiceTest {
                 "uh-settings:groupingAdmins"));
         stubRealPathFiltering();
         when(groupingsService.curatedGroupings()).thenReturn(new ArrayList<>());
+        stubGroupingPaths(GROUPING_PATH);
         when(membershipGrouping.getGroupPath()).thenReturn(GROUPING_PATH);
         when(membershipGrouping.getDescription()).thenReturn(GROUPING_DESCRIPTION);
         when(groupPathService.getValidGroupings(anyList()))
@@ -257,6 +271,7 @@ class MembershipServiceTest {
         // Mutable list required: the service calls retainAll() on it.
         when(groupingsService.curatedGroupings())
                 .thenReturn(new ArrayList<>(Arrays.asList(curatedPath, otherCuratedPath)));
+        stubGroupingPaths(GROUPING_PATH);
         when(membershipGrouping.getGroupPath()).thenReturn(GROUPING_PATH);
         when(membershipGrouping.getDescription()).thenReturn(GROUPING_DESCRIPTION);
         when(groupPathService.getValidGroupings(anyList()))
@@ -278,6 +293,68 @@ class MembershipServiceTest {
         // The curated grouping is not also looked up as a grouping, which would list it twice.
         verify(groupPathService).getValidGroupings(pathsCaptor.capture());
         assertEquals(Collections.singletonList(GROUPING_PATH), pathsCaptor.getValue());
+    }
+
+    /**
+     * Regression test: a group that is not a grouping can have a :basis group
+     * under its own path, so its path looks like a grouping's. The user is
+     * listed in both, but it is not a grouping, so it must not be looked up
+     * or listed as a membership.
+     */
+    @Test
+    void membershipResultsLeavesOutNonGroupingWithBasisSibling() {
+        String nonGroupingPath = "tmp:testiwta:testiwta-not-a-grouping";
+
+        when(subjectService.getValidUhUuid(CURRENT_USER, CURRENT_USER)).thenReturn(UH_UUID);
+        when(groupingsService.allGroupPaths(CURRENT_USER)).thenReturn(Arrays.asList(
+                GROUPING_PATH, BASIS_PATH, nonGroupingPath, nonGroupingPath + ":basis"));
+        stubRealPathFiltering();
+        when(groupingsService.curatedGroupings()).thenReturn(new ArrayList<>());
+        stubGroupingPaths(GROUPING_PATH);
+        when(membershipGrouping.getGroupPath()).thenReturn(GROUPING_PATH);
+        when(membershipGrouping.getDescription()).thenReturn(GROUPING_DESCRIPTION);
+        when(groupPathService.getValidGroupings(anyList()))
+                .thenReturn(Collections.singletonList(membershipGrouping));
+        when(groupingsService.optOutEnabledGroupingPaths(anyList()))
+                .thenReturn(Collections.emptyList());
+
+        MembershipResults results = membershipService.membershipResults(CURRENT_USER);
+
+        verify(groupPathService).getValidGroupings(pathsCaptor.capture());
+        assertEquals(Collections.singletonList(GROUPING_PATH), pathsCaptor.getValue());
+        assertEquals(1, results.getResults().size());
+        assertEquals(GROUPING_PATH, results.getResults().get(0).getPath());
+    }
+
+    /**
+     * A curated grouping is listed once, as a curated grouping, even when its
+     * path also passes as a regular grouping membership.
+     */
+    @Test
+    void membershipResultsListsCuratedGroupingOnce() {
+        String curatedPath = "hawaii.edu:store:test:curated-group";
+
+        when(subjectService.getValidUhUuid(CURRENT_USER, CURRENT_USER)).thenReturn(UH_UUID);
+        when(groupingsService.allGroupPaths(CURRENT_USER)).thenReturn(Arrays.asList(
+                GROUPING_PATH, BASIS_PATH, curatedPath, curatedPath + ":include"));
+        stubRealPathFiltering();
+        when(groupingsService.curatedGroupings()).thenReturn(new ArrayList<>(Arrays.asList(curatedPath)));
+        stubGroupingPaths(GROUPING_PATH, curatedPath);
+        when(membershipGrouping.getGroupPath()).thenReturn(GROUPING_PATH);
+        when(membershipGrouping.getDescription()).thenReturn(GROUPING_DESCRIPTION);
+        when(groupPathService.getValidGroupings(anyList()))
+                .thenReturn(Collections.singletonList(membershipGrouping));
+        when(groupingsService.optOutEnabledGroupingPaths(anyList()))
+                .thenReturn(Collections.emptyList());
+
+        MembershipResults results = membershipService.membershipResults(CURRENT_USER);
+
+        verify(groupPathService).getValidGroupings(pathsCaptor.capture());
+        assertEquals(Collections.singletonList(GROUPING_PATH), pathsCaptor.getValue());
+        List<String> paths = results.getResults().stream()
+                .map(MembershipResult::getPath)
+                .collect(Collectors.toList());
+        assertEquals(Arrays.asList(GROUPING_PATH, curatedPath), paths);
     }
 
     @Test
@@ -336,6 +413,7 @@ class MembershipServiceTest {
         when(groupingsService.allGroupPaths(CURRENT_USER)).thenReturn(Collections.emptyList());
         stubRealPathFiltering();
         when(groupingsService.curatedGroupings()).thenReturn(new ArrayList<>());
+        stubGroupingPaths(GROUPING_PATH);
         when(groupPathService.getValidGroupings(Collections.emptyList()))
                 .thenReturn(Collections.emptyList());
         when(groupingsService.optOutEnabledGroupingPaths(anyList()))

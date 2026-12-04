@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -14,6 +16,15 @@ import edu.hawaii.its.api.controller.WithMockUhAdmin;
 import edu.hawaii.its.api.groupings.ManageSubjectResults;
 import edu.hawaii.its.api.type.ManageSubjectResult;
 import edu.hawaii.its.api.type.MembershipResult;
+import edu.hawaii.its.api.wrapper.Subject;
+import edu.internet2.middleware.grouperClient.api.GcGroupDelete;
+import edu.internet2.middleware.grouperClient.api.GcGroupSave;
+import edu.internet2.middleware.grouperClient.api.GcStemDelete;
+import edu.internet2.middleware.grouperClient.ws.beans.WsGroup;
+import edu.internet2.middleware.grouperClient.ws.beans.WsGroupLookup;
+import edu.internet2.middleware.grouperClient.ws.beans.WsGroupToSave;
+import edu.internet2.middleware.grouperClient.ws.beans.WsStemLookup;
+import edu.internet2.middleware.grouperClient.ws.beans.WsSubjectLookup;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -140,6 +151,71 @@ public class TestMembershipService {
             grouperService.removeMember(ADMIN, GROUPING_ADMINS, testUid);
             grouperService.removeMember(ADMIN, GROUPING_INCLUDE, testUid);
         }
+    }
+
+    /**
+     * A group that is not a grouping can have a :basis group under its own path, so its path looks like a grouping's.
+     * A user listed in both must not get it as a membership. The test creates the two groups next to the test
+     * grouping and deletes them afterwards.
+     */
+    @Test
+    public void membershipResultsLeavesOutNonGroupingWithBasisSiblingTest() {
+        String testUid = testUids.get(0);
+        String nonGrouping = GROUPING + "-non-grouping";
+        String nonGroupingBasis = nonGrouping + ":basis";
+        try {
+            saveGroup(nonGrouping);
+            saveGroup(nonGroupingBasis);
+            assertFalse(groupingsService.groupingPaths().contains(nonGrouping));
+            grouperService.addMember(ADMIN, nonGrouping, testUid);
+            grouperService.addMember(ADMIN, nonGroupingBasis, testUid);
+            grouperService.addMember(ADMIN, GROUPING_INCLUDE, testUid);
+
+            List<String> allGroupPaths = groupingsService.allGroupPaths(testUid);
+            assertTrue(allGroupPaths.contains(nonGrouping));
+            assertTrue(allGroupPaths.contains(nonGroupingBasis));
+
+            List<String> paths = membershipService.membershipResults(testUid).getResults().stream()
+                    .map(MembershipResult::getPath)
+                    .collect(Collectors.toList());
+
+            assertTrue(paths.contains(GROUPING));
+            assertFalse(paths.contains(nonGrouping));
+            assertFalse(paths.contains(nonGroupingBasis));
+        } finally {
+            grouperService.removeMember(ADMIN, GROUPING_INCLUDE, testUid);
+            deleteGroup(nonGroupingBasis);
+            deleteGroup(nonGrouping);
+            deleteStem(nonGrouping);
+        }
+    }
+
+    /**
+     * A curated grouping the user is listed in is returned exactly once.
+     */
+    @Test
+    public void membershipResultsListsCuratedGroupingOnceTest() {
+        String curatedPath = null;
+        String member = null;
+        for (String path : groupingsService.curatedGroupings()) {
+            member = grouperService.getMembersResult(ADMIN, path, 1, 20, "name", true).getSubjects().stream()
+                    .map(Subject::getUhUuid)
+                    .filter(uhUuid -> uhUuid.matches("\\d{8}"))
+                    .findFirst()
+                    .orElse(null);
+            if (member != null) {
+                curatedPath = path;
+                break;
+            }
+        }
+        assertNotNull(curatedPath, "Grouper has no curated grouping with a person in it");
+
+        List<String> paths = membershipService.membershipResults(member).getResults().stream()
+                .map(MembershipResult::getPath)
+                .collect(Collectors.toList());
+
+        assertEquals(1, Collections.frequency(paths, curatedPath), curatedPath + " is not listed exactly once");
+        assertEquals(new HashSet<>(paths).size(), paths.size(), "A membership is listed more than once");
     }
 
     @Test
@@ -275,6 +351,51 @@ public class TestMembershipService {
         assertEquals(membershipService.numberOfMemberships(testUidList.get(0)), results);
         updateMemberService.removeIncludeMembers(ADMIN, EMPTY_GROUPING, testUidList);
         updateMemberService.removeExcludeMembers(ADMIN, EMPTY_GROUPING, testUidList);
+    }
+
+    /**
+     * Create the group at groupPath, and the folders above it, if it does not exist.
+     */
+    private void saveGroup(String groupPath) {
+        WsGroup group = new WsGroup();
+        group.setName(groupPath);
+        group.setDisplayExtension(groupPath.substring(groupPath.lastIndexOf(':') + 1));
+        WsGroupToSave groupToSave = new WsGroupToSave();
+        groupToSave.setWsGroupLookup(new WsGroupLookup(groupPath, null));
+        groupToSave.setWsGroup(group);
+        groupToSave.setSaveMode("INSERT_OR_UPDATE");
+        groupToSave.setCreateParentStemsIfNotExist("T");
+        new GcGroupSave()
+                .assignContentType("text/x-json")
+                .assignActAsSubject(adminLookup())
+                .addGroupToSave(groupToSave)
+                .execute();
+    }
+
+    private void deleteGroup(String groupPath) {
+        new GcGroupDelete()
+                .assignContentType("text/x-json")
+                .assignActAsSubject(adminLookup())
+                .addGroupLookup(new WsGroupLookup(groupPath, null))
+                .execute();
+    }
+
+    private void deleteStem(String stemPath) {
+        new GcStemDelete()
+                .assignContentType("text/x-json")
+                .assignActAsSubject(adminLookup())
+                .addStemLookup(new WsStemLookup(stemPath, null))
+                .execute();
+    }
+
+    private WsSubjectLookup adminLookup() {
+        WsSubjectLookup lookup = new WsSubjectLookup();
+        if (ADMIN.matches("\\d{8}")) {
+            lookup.setSubjectId(ADMIN);
+        } else {
+            lookup.setSubjectIdentifier(ADMIN);
+        }
+        return lookup;
     }
 
     /**

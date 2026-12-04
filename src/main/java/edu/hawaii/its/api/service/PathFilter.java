@@ -41,8 +41,12 @@ public class PathFilter {
      * From all the group paths a subject is listed in, the paths of the groupings the subject is a member of.
      * Grouper lists a member of a grouping in the grouping's own path, the composite (basis + include) - exclude, so
      * the member is also listed in the grouping's basis or include. The subject is also listed in groups that are
-     * not groupings, such as the groups that make up a basis, and none of these has a basis or include that lists
-     * the subject, so they are left out.
+     * not groupings, such as the groups that make up a basis, and these are left out because none of them has a
+     * basis or include that lists the subject.
+     * <p>
+     * This looks at the paths alone, so it also keeps a group that is not a grouping when a :basis or :include group
+     * under its own path lists the subject. Callers check the paths it keeps against the groupings
+     * ({@link GroupingsService#cachedGroupingPaths()}).
      */
     public static List<String> memberGroupingPaths(List<String> groupPaths) {
         Set<String> basisOrIncludeParents = groupPaths.stream()
