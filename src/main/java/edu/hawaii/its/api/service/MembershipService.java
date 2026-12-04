@@ -1,6 +1,6 @@
 package edu.hawaii.its.api.service;
 
-import static edu.hawaii.its.api.service.PathFilter.onlyGroupingPaths;
+import static edu.hawaii.its.api.service.PathFilter.memberGroupingPaths;
 import static edu.hawaii.its.api.service.PathFilter.nameGroupingPath;
 import static edu.hawaii.its.api.service.PathFilter.parentGroupingPath;
 import static edu.hawaii.its.api.service.PathFilter.parentGroupingPaths;
@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
@@ -61,17 +62,23 @@ public class MembershipService {
         if (uhUuid.isEmpty()) {
             throw new UhIdentifierNotFoundException(currentUser);
         }
-        // Get all group paths the user is a member of from Grouper
+        // Get all group paths the user is listed in from Grouper, which include groups that are not groupings
         List<String> allGroupPaths = groupingsService.allGroupPaths(currentUser);
-        // Filter to get only composite grouping paths
-        List<String> groupingMembershipPaths = groupingsService.filterGroupPaths(allGroupPaths, onlyGroupingPaths());
-        // Get all basis and include paths to check the opt-out attribute.
-        List<String> basisAndInclude =
-                groupingsService.filterGroupPaths(allGroupPaths, pathHasBasis().or(pathHasInclude()));
         // The list of all curated groupings
         List<String> curatedGroupingsPaths = groupingsService.curatedGroupings();
         // Intersect the two lists so curatedGroupingsPaths is all curated paths the uhIdentifier is listed
         curatedGroupingsPaths.retainAll(allGroupPaths);
+        // Keep only the composite paths of the groupings the user is a member of. The paths found by their :basis
+        // and :include siblings are checked against the groupings, since a group that is not a grouping can have
+        // such siblings too. Curated groupings are listed once, below, so they are left out here.
+        Set<String> groupingPaths = groupingsService.cachedGroupingPaths();
+        List<String> groupingMembershipPaths = memberGroupingPaths(allGroupPaths).stream()
+                .filter(groupingPaths::contains)
+                .filter(path -> !curatedGroupingsPaths.contains(path))
+                .collect(Collectors.toList());
+        // Get all basis and include paths to check the opt-out attribute.
+        List<String> basisAndInclude =
+                groupingsService.filterGroupPaths(allGroupPaths, pathHasBasis().or(pathHasInclude()));
         // Send all the grouping Membership paths to grouper to obtain grouping descriptions.
         List<Group> membershipGroupings = groupPathService.getValidGroupings(groupingMembershipPaths);
         // Get a list of groupings paths of all basis and include groups that have the opt-out attribute.
