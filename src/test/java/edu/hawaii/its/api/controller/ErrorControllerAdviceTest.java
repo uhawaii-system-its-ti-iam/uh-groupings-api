@@ -7,9 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -38,6 +40,7 @@ import org.springframework.web.context.WebApplicationContext;
 import edu.hawaii.its.api.configuration.SpringBootWebApplication;
 import edu.hawaii.its.api.exception.AccessDeniedException;
 import edu.hawaii.its.api.exception.InvalidGroupPathException;
+import edu.hawaii.its.api.exception.InvalidUhIdentifierException;
 import edu.hawaii.its.api.exception.UhIdentifierNotFoundException;
 import edu.hawaii.its.api.service.AsyncJobsManager;
 import edu.hawaii.its.api.service.GroupingAssignmentService;
@@ -148,6 +151,19 @@ public class ErrorControllerAdviceTest {
         assertEquals("SECURITY ALERT: JWT Signature Mismatch", response.getBody().getMessage());
         assertNull(response.getBody().getStackTrace());
         verify(emailService).sendWithStack(eq(ex), eq("SECURITY ALERT: JWT Signature Mismatch"), anyString());
+    }
+
+    @Test
+    public void testInvalidUhIdentifierExceptionDoesNotEmail() {
+        EmailService emailService = mock(EmailService.class);
+        ErrorControllerAdvice advice = new ErrorControllerAdvice(emailService);
+        InvalidUhIdentifierException ex = new InvalidUhIdentifierException("Invalid UH identifier format");
+
+        ResponseEntity<ApiError> response = advice.handleInvalidUhMemberException(ex);
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertEquals("Invalid Uh Member Exception", response.getBody().getMessage());
+        verify(emailService, never()).sendWithStack(any(), anyString(), anyString());
     }
 
     @Test
