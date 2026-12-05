@@ -14,7 +14,7 @@ public class UpdateTimestampCommand extends GrouperCommand<UpdateTimestampComman
 
     private static final String ASSIGN_TYPE_GROUP = "group";
     private static final String OPERATION_ASSIGN_ATTRIBUTE = "assign_attr";
-    private static final String YYYYMMDDTHHMM = "uh-settings:attributes:for-groups:last-modified:yyyymmddThhmm";
+    public static final String YYYYMMDDTHHMM = "uh-settings:attributes:for-groups:last-modified:yyyymmddThhmm";
     private static final String OPERATION_REPLACE_VALUES = "replace_values";
     private static final String DATE_FORMAT = "yyyyMMdd'T'HHmm";
     protected final GcAssignAttributes gcAssignAttributes;

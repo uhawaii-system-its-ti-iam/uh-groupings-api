@@ -206,7 +206,7 @@ exceeds `total`.
 - `memberAttributeResultsAsync()`
 
 ### Retry & Failure Handling
-`ExecutorService.execute()` retries failed commands up to 2 times with exponential backoff.
+`ExecutorService.execute()` retries failed commands up to 2 times, waiting longer before each retry.
 
 ```
 for (int i = 0; i <= MAX_RETRIES; i++) {  // 0, 1, 2
@@ -219,16 +219,22 @@ for (int i = 0; i <= MAX_RETRIES; i++) {  // 0, 1, 2
         ex = e;
     }
     if (!retry || i == MAX_RETRIES) break;
-    delay(i);  // 1s * i
+    delay(retryDelayMillis(i));  // 500 ms * (i + 1), plus up to 500 ms of jitter
 }
 throw new GrouperException(...);
 ```
 
 **Retry conditions:**
 - Only if `command.setRetry(true)` was called
-- Delay: 1 second × attempt number (1s, 2s)
+- Delay: 500 ms × (attempt number + 1), plus a random 0–500 ms (500–1000 ms, then 1000–1500 ms). The jitter keeps
+  requests that failed together, such as concurrent timestamp updates of one group, from retrying together and
+  colliding again
 - Max 2 retries (3 total attempts)
-- Throws `GrouperException` if all retries fail
+- Throws `GrouperException` if the last attempt throws; returns the last result if it is only not `SUCCESS`
+- Logging: a failed attempt that will be retried is a WARN with its failure (exception or result code), so a failure
+  a retry fixes leaves no ERROR. The final failure is an ERROR if it threw, or a WARN if it only returned a result
+  that isn't `SUCCESS`
+- Stops retrying if the thread is interrupted (it keeps the interrupt), since the waits would no longer happen
 
 ### Bulk Request Batching
 `GrouperApiService.getSubjects(List)`, `addMembers` and `removeMembers` send a long list through `BatchExecutor`, as
@@ -298,6 +304,23 @@ if (grouperService instanceof GrouperApiService) {
 ```
 
 Only called in production (not in test profiles). Tracks when groupings were last modified.
+
+Grouper replaces the timestamp (`replace_values`) by deleting its value row and inserting a new one, so two
+concurrent updates of one group's timestamp fail its optimistic lock check (`StaleObjectStateException` /
+`OptimisticLockException`, returned as `INVALID_QUERY`). That happens when the UI enables several sync destinations
+at once. So:
+- Updates of the same group run one at a time in one API instance: `update()` holds a lock per group path (one of 64
+  striped locks, taken in a fixed order since an owners update also updates its grouping). The retry jitter in
+  `ExecutorService` spreads out the ones that still collide across API instances.
+- Before this, concurrent updates could also leave a group's timestamp with more than one value ("Attribute is not
+  multi-valued, but has multiple results!") or, when the group had no timestamp yet, more than one assignment
+  ("Multiple assignments exist"). Grouper then fails every update of it, even one at a time. When an update fails
+  that way, `update()` removes the timestamp (`remove_attr`) and sets it again.
+- An update waits at most `groupings.api.timestamp.lock-timeout-millis` (30 s) for the locks, so requests don't pile
+  up behind an update that hangs on Grouper; it is then skipped.
+- A failed timestamp update (any `RuntimeException`, usually `GrouperException`), or one skipped after the lock
+  timeout or an interrupt, is logged as a warning and returns an empty `GroupingTimestampResults`, instead of failing
+  the request whose operation already succeeded.
 
 ## Service Layer Architecture
 
@@ -674,6 +697,7 @@ groupings.api.async.threads                    # Threads the @Async jobs run on 
 groupings.api.async.queue-capacity             # @Async jobs that wait for a thread before new ones are rejected (default 100)
 groupings.api.async.finished-job-retention-millis # How long a finished job stays readable after it finishes (default 600000)
 groupings.api.async.job-eviction-interval-millis  # How often finished jobs past their retention are evicted (default 60000)
+groupings.api.timestamp.lock-timeout-millis    # How long a timestamp update waits for one of the same group before it is skipped (default 30000)
 ```
 
 **Grouper operations:**
