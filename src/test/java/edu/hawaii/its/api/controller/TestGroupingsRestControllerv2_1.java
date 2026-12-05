@@ -21,6 +21,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -495,6 +497,15 @@ public class TestGroupingsRestControllerv2_1 {
                 .andExpect(status().isOk())
                 .andReturn();
         assertNotNull(objectMapper.readValue(mvcResult.getResponse().getContentAsByteArray(), ManageSubjectResults.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "-", "--", "test-2", "__test", "test:test", "test.test", "test@test" })
+    @WithMockUhAdmin
+    public void manageSubjectResultsMalformedIdentifierTest(String malformed) throws Exception {
+        String url = API_BASE_URL + "members/" + malformed + "/groupings";
+        mockMvc.perform(get(url))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
