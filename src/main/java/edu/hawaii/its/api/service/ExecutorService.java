@@ -32,10 +32,13 @@ public class ExecutorService {
         String text = "execute; " + command.getClass().getSimpleName() + ": ";
         T result = null;
         Exception ex = null;
+        String failure = null;
+        boolean interrupted = false;
+        int attempts = 0;
+        boolean tryAgain = true;
 
-        for (int i = 0; i <= MAX_RETRIES; i++) {
+        while (tryAgain) {
             ex = null;
-            String failure;
             try {
                 result = command.execute();
                 if (result.getResultCode().startsWith("SUCCESS")) {
@@ -47,33 +50,30 @@ public class ExecutorService {
                 ex = e;
                 failure = e.toString();
             }
+            attempts++;
 
-            boolean interrupted = false;
-            if (retry && i < MAX_RETRIES) {
+            tryAgain = retry && attempts <= MAX_RETRIES;
+            if (tryAgain) {
                 // A failure that a retry may still fix is a warning; only the final failure is an error.
-                long wait = retryDelayMillis(i);
+                long wait = retryDelayMillis(attempts - 1);
                 logger.warn(text + "Execution failed (" + failure + "), retrying in " + wait + " ms (attempt "
-                        + (i + 2) + " of " + (MAX_RETRIES + 1) + ")");
+                        + (attempts + 1) + " of " + (MAX_RETRIES + 1) + ")");
                 delay(wait);
-                if (!Thread.currentThread().isInterrupted()) {
-                    continue;
-                }
                 // An interrupted thread would retry without waiting; stop instead.
-                interrupted = true;
+                interrupted = Thread.currentThread().isInterrupted();
+                tryAgain = !interrupted;
             }
-
-            String attempts = retry
-                    ? " after " + (i + 1) + " attempt(s)" + (interrupted ? ", interrupted while waiting to retry" : "")
-                    : "";
-            if (ex != null) {
-                logger.error(text + "Execution failed" + attempts + ": " + failure);
-            } else if (retry) {
-                logger.warn(text + "Execution failed" + attempts + " (" + failure + ")");
-            }
-            break;
         }
+
+        String attemptsText = retry
+                ? " after " + attempts + " attempt(s)" + (interrupted ? ", interrupted while waiting to retry" : "")
+                : "";
         if (ex != null) {
+            logger.error(text + "Execution failed" + attemptsText + ": " + failure);
             throw new GrouperException("GrouperClient execution failed: " + command.getClass().getSimpleName(), ex);
+        }
+        if (retry) {
+            logger.warn(text + "Execution failed" + attemptsText + " (" + failure + ")");
         }
         return result;
     }
