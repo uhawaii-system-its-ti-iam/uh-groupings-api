@@ -164,6 +164,18 @@ public class UpdateTimestampServiceTest {
     }
 
     @Test
+    public void groupPathLookupFailureIsNotThrown() {
+        // Finding which groups to timestamp asks Grouper whether the path is an owners group.
+        when(groupPathService.isOwnersGroupPath(GROUPING_PATH))
+                .thenThrow(new GrouperException("GrouperClient execution failed: FindGroupsCommand"));
+
+        GroupingTimestampResults results = timestampService.update(successResult(GROUPING_PATH));
+
+        assertEmpty(results);
+        verify(exec, never()).execute(any(UpdateTimestampCommand.class));
+    }
+
+    @Test
     public void failedUpdateReleasesItsLocks() throws Exception {
         when(exec.execute(any(UpdateTimestampCommand.class)))
                 .thenThrow(new GrouperException("GrouperClient execution failed: UpdateTimestampCommand"))

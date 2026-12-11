@@ -70,9 +70,11 @@ public class UpdateTimestampService {
         if (!"SUCCESS".equals(groupingResult.getResultCode())) {
             return new GroupingTimestampResults();
         }
-        List<String> groupPaths = getGroupingGroupPaths(groupingResult.getGroupPath());
+        String groupPath = groupingResult.getGroupPath();
         List<Lock> heldLocks = new ArrayList<>();
         try {
+            // Inside the try, since finding an owners group's grouping asks Grouper, which can fail too.
+            List<String> groupPaths = getGroupingGroupPaths(groupPath);
             if (!lockAll(locksFor(groupPaths), heldLocks)) {
                 logger.warn("Timestamp update skipped for " + groupPaths + "; another update of the same group took "
                         + "longer than " + lockTimeoutMillis + " ms.");
@@ -82,11 +84,11 @@ public class UpdateTimestampService {
         } catch (RuntimeException e) {
             // Usually a GrouperException; also anything unexpected in Grouper's answer, since a timestamp update
             // must never fail the request whose operation already succeeded.
-            logger.warn("Timestamp update failed for " + groupPaths + "; the operation itself succeeded.", e);
+            logger.warn("Timestamp update failed for " + groupPath + "; the operation itself succeeded.", e);
             return new GroupingTimestampResults();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            logger.warn("Timestamp update skipped for " + groupPaths + "; interrupted while waiting for another "
+            logger.warn("Timestamp update skipped for " + groupPath + "; interrupted while waiting for another "
                     + "update of the same group.");
             return new GroupingTimestampResults();
         } finally {
