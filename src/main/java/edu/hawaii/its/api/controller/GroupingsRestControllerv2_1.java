@@ -420,7 +420,7 @@ public class GroupingsRestControllerv2_1 {
     /**
      * Get a list of all groupings pertaining to uhIdentifier (nonfiltered).
      */
-    @GetMapping(value = "/members/{uhIdentifier:[\\w-:.]+}/groupings")
+    @GetMapping(value = "/members/{uhIdentifier}/groupings")
     @ResponseBody
     public ResponseEntity<ManageSubjectResults> manageSubjectResults(@PathVariable String uhIdentifier) {
         logger.info("Entered REST manageSubjectResults...");
