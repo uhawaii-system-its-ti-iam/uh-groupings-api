@@ -264,6 +264,28 @@ public class GrouperApiService implements GrouperService {
     }
 
     @Override
+    public GroupAttributeResults groupAttributeResultsForAssignment(
+            String currentUser,
+            String parentAssignmentId,
+            String featureName) {
+        return exec.execute(new GroupAttributeCommand()
+                .owner(currentUser)
+                .setAssignType("group_asgn")
+                .addOwnerAttributeAssignId(parentAssignmentId)
+                .addAttribute(featureName));
+    }
+
+    @Override
+    public GroupAttributeResults groupAttributeResultsForAssignment(
+            String currentUser,
+            String parentAssignmentIds) {
+        return exec.execute(new GroupAttributeCommand()
+                .owner(currentUser)
+                .setAssignType("group_asgn")
+                .addOwnerAttributeAssignId(parentAssignmentIds));
+    }
+
+    @Override
     public GroupAttributeResults membershipAttributeResults(
             String assignType,
             String attributeName,
@@ -506,6 +528,23 @@ public class GrouperApiService implements GrouperService {
                 .setAssignType(assignType)
                 .setAssignOperation(assignOperation)
                 .addGroupPath(groupPath)
+                .addAttribute(attributeName)
+                .setRetry(retry));
+    }
+
+    @Override
+    public AssignAttributesResults assignAttributesToAssignmentResults(
+            String currentUser,
+            String assignType,
+            String assignOperation,
+            String ownerAttributeAssignId,
+            String attributeName,
+            boolean retry) {
+        return exec.execute(new AssignAttributesCommand()
+                .owner(currentUser)
+                .setAssignType(assignType)
+                .setAssignOperation(assignOperation)
+                .addOwnerAttributeAssignId(ownerAttributeAssignId)
                 .addAttribute(attributeName)
                 .setRetry(retry));
     }

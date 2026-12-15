@@ -47,6 +47,7 @@ import edu.hawaii.its.api.groupings.GroupingMembers;
 import edu.hawaii.its.api.groupings.GroupingOptAttributes;
 import edu.hawaii.its.api.groupings.GroupingSyncDestination;
 import edu.hawaii.its.api.groupings.GroupingSyncDestinations;
+import edu.hawaii.its.api.groupings.GroupingSyncDestinationFeature;
 import edu.hawaii.its.api.type.GroupType;
 import edu.hawaii.its.api.util.JsonUtil;
 import edu.hawaii.its.api.wrapper.AttributesResult;
@@ -357,6 +358,296 @@ public class GroupingOwnerServiceTest {
         GroupingSyncDestinations result =
                 groupingOwnerService.groupingsSyncDestinations(TEST_UIDS.get(0), groupingPath);
         assertNotNull(result);
+    }
+
+    /**
+     * Verifies destination-specific and global features are returned, while hidden features and malformed
+     * feature metadata are skipped. Also checks grouping-name placeholder replacement and feature enabled state.
+     */
+    @Test
+    public void groupingsSyncDestinationsIncludesDestinationSpecificFeatures() {
+        String currentUser = TEST_UIDS.get(0);
+        String destinationName =
+                "uh-settings:attributes:for-groups:uh-grouping:destinations:google-group";
+        String featureStem =
+                "uh-settings:attributes:for-groups:uh-grouping:destination-features:google-group";
+        String featureName = featureStem + ":enable";
+        String destinationAssignmentId = "destination-assignment-id";
+
+        GroupingSyncDestination destinationDefinition = new GroupingSyncDestination();
+        destinationDefinition.setDescription("Sync for ${srhfgs}");
+        destinationDefinition.setTooltip("Destination tooltip");
+
+        AttributesResult destinationAttribute = mock(AttributesResult.class);
+        when(destinationAttribute.getName()).thenReturn(destinationName);
+        when(destinationAttribute.getDescription()).thenReturn(JsonUtil.asJson(destinationDefinition));
+
+        FindAttributesResults destinationResults = mock(FindAttributesResults.class);
+        when(destinationResults.getResults()).thenReturn(List.of(destinationAttribute));
+
+        GroupingSyncDestinationFeature featureDefinition = new GroupingSyncDestinationFeature();
+        featureDefinition.setDescription("Enable feature for ${srhfgs}");
+        featureDefinition.setTooltip("Tooltip for ${srhfgs}");
+
+
+        AttributesResult featureAttribute = mock(AttributesResult.class);
+        when(featureAttribute.getName()).thenReturn(featureName);
+        when(featureAttribute.getDescription()).thenReturn(JsonUtil.asJson(featureDefinition));
+
+        String hiddenFeatureName = featureStem + ":hidden";
+        GroupingSyncDestinationFeature hiddenFeatureDefinition = new GroupingSyncDestinationFeature();
+        hiddenFeatureDefinition.setDescription("Hidden feature");
+        hiddenFeatureDefinition.setHidden(true);
+
+        AttributesResult hiddenFeatureAttribute = mock(AttributesResult.class);
+        when(hiddenFeatureAttribute.getName()).thenReturn(hiddenFeatureName);
+        when(hiddenFeatureAttribute.getDescription()).thenReturn(JsonUtil.asJson(hiddenFeatureDefinition));
+
+        String malformedFeatureName = featureStem + ":malformed";
+        AttributesResult malformedFeatureAttribute = mock(AttributesResult.class);
+        when(malformedFeatureAttribute.getName()).thenReturn(malformedFeatureName);
+        when(malformedFeatureAttribute.getDescription()).thenReturn("not-json");
+
+
+        FindAttributesResults featureResults = mock(FindAttributesResults.class);
+        when(featureResults.getResults()).thenReturn(
+                List.of(featureAttribute, hiddenFeatureAttribute, malformedFeatureAttribute));
+
+        String globalFeatureStem =
+                "uh-settings:attributes:for-groups:uh-grouping:destination-features:all-destinations";
+        String globalFeatureName = globalFeatureStem + ":enable";
+        GroupingSyncDestinationFeature globalFeatureDefinition = new GroupingSyncDestinationFeature();
+        globalFeatureDefinition.setDescription("Global feature");
+
+        String hiddenGlobalFeatureName = globalFeatureStem + ":hidden";
+        GroupingSyncDestinationFeature hiddenGlobalFeatureDefinition =
+                new GroupingSyncDestinationFeature();
+        hiddenGlobalFeatureDefinition.setDescription("Hidden global feature");
+        hiddenGlobalFeatureDefinition.setHidden(true);
+
+        AttributesResult hiddenGlobalFeatureAttribute = mock(AttributesResult.class);
+        when(hiddenGlobalFeatureAttribute.getName()).thenReturn(hiddenGlobalFeatureName);
+        when(hiddenGlobalFeatureAttribute.getDescription())
+                .thenReturn(JsonUtil.asJson(hiddenGlobalFeatureDefinition));
+
+        String malformedGlobalFeatureName = globalFeatureStem + ":malformed";
+        AttributesResult malformedGlobalFeatureAttribute = mock(AttributesResult.class);
+        when(malformedGlobalFeatureAttribute.getName()).thenReturn(malformedGlobalFeatureName);
+        when(malformedGlobalFeatureAttribute.getDescription()).thenReturn("not-json");
+
+        AttributesResult globalFeatureAttribute = mock(AttributesResult.class);
+        when(globalFeatureAttribute.getName()).thenReturn(globalFeatureName);
+        when(globalFeatureAttribute.getDescription()).thenReturn(JsonUtil.asJson(globalFeatureDefinition));
+
+        FindAttributesResults globalFeatureResults = mock(FindAttributesResults.class);
+        when(globalFeatureResults.getResults()).thenReturn(
+                List.of(globalFeatureAttribute, hiddenGlobalFeatureAttribute, malformedGlobalFeatureAttribute));
+
+        Group group = mock(Group.class);
+        when(group.getExtension()).thenReturn("test-group");
+        when(group.getGroupPath()).thenReturn(groupingPath);
+
+        GroupAttribute destinationAssignment = mock(GroupAttribute.class);
+        when(destinationAssignment.getAssignType()).thenReturn("group");
+        when(destinationAssignment.getAttributeName()).thenReturn(destinationName);
+        when(destinationAssignment.getAttributeAssignId()).thenReturn(destinationAssignmentId);
+
+        GroupAttributeResults destinationAssignments = mock(GroupAttributeResults.class);
+        when(destinationAssignments.getGroups()).thenReturn(List.of(group));
+        when(destinationAssignments.getGroupAttributes()).thenReturn(List.of(destinationAssignment));
+
+        GroupAttribute enabledFeatureAssignment = mock(GroupAttribute.class);
+        when(enabledFeatureAssignment.getAssignType()).thenReturn("group_asgn");
+        when(enabledFeatureAssignment.getAttributeName()).thenReturn(featureName);
+
+        GroupAttributeResults enabledFeatureAssignments = mock(GroupAttributeResults.class);
+        when(enabledFeatureAssignments.getGroupAttributes()).thenReturn(List.of(enabledFeatureAssignment));
+
+        GroupAttributeResults noGlobalFeatureAssignment = mock(GroupAttributeResults.class);
+        when(noGlobalFeatureAssignment.getGroupAttributes()).thenReturn(List.of());
+
+        doReturn(destinationResults)
+                .when(grouperService)
+                .findAttributesResults(currentUser, SYNC_DESTINATIONS_CHECKBOXES, SYNC_DESTINATIONS_LOCATION);
+        doReturn(destinationAssignments)
+                .when(grouperService)
+                .groupAttributeResults(currentUser, List.of(destinationName), groupingPath);
+        doReturn(featureResults)
+                .when(grouperService)
+                .findAttributesResults(currentUser, featureStem + ":checkboxes", featureStem);
+        doReturn(globalFeatureResults)
+                .when(grouperService)
+                .findAttributesResults(
+                        currentUser,
+                        globalFeatureStem + ":checkboxes",
+                        globalFeatureStem);
+        doReturn(enabledFeatureAssignments)
+                .when(grouperService)
+                .groupAttributeResultsForAssignment(currentUser, destinationAssignmentId, featureName);
+        doReturn(noGlobalFeatureAssignment)
+                .when(grouperService)
+                .groupAttributeResultsForAssignment(currentUser, destinationAssignmentId, globalFeatureName);
+
+        GroupingSyncDestinations result =
+                groupingOwnerService.groupingsSyncDestinations(currentUser, groupingPath);
+
+        assertEquals(1, result.getSyncDestinations().size());
+        GroupingSyncDestination destination = result.getSyncDestinations().get(0);
+        assertEquals(destinationName, destination.getName());
+        assertEquals(2, destination.getFeatures().size());
+
+        GroupingSyncDestinationFeature feature = destination.getFeatures().stream()
+                .filter(candidate -> featureName.equals(candidate.getName()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("Tooltip for test-group", feature.getTooltip());
+        assertEquals(featureName, feature.getName());
+        assertEquals("Enable feature for test-group", feature.getDescription());
+        assertTrue(feature.getEnabled());
+        assertTrue(destination.getFeatures().stream()
+                .anyMatch(candidate -> globalFeatureName.equals(candidate.getName())));
+        assertFalse(destination.getFeatures().stream()
+                .anyMatch(candidate -> hiddenFeatureName.equals(candidate.getName())
+                        || malformedFeatureName.equals(candidate.getName())
+                        || hiddenGlobalFeatureName.equals(candidate.getName())
+                        || malformedGlobalFeatureName.equals(candidate.getName())));
+    }
+
+    /**
+     * Verifies a feature metadata lookup error is caught without dropping its destination.
+     */
+    @Test
+    public void groupingsSyncDestinationsKeepsDestinationWhenFeatureMetadataLookupFails() {
+        String currentUser = TEST_UIDS.get(0);
+        String destinationName =
+                "uh-settings:attributes:for-groups:uh-grouping:destinations:google-group";
+        String featureStem =
+                "uh-settings:attributes:for-groups:uh-grouping:destination-features:google-group";
+
+        GroupingSyncDestination destinationDefinition = new GroupingSyncDestination();
+        destinationDefinition.setDescription("Sync for ${srhfgs}");
+        destinationDefinition.setTooltip("Destination tooltip");
+
+        AttributesResult destinationAttribute = mock(AttributesResult.class);
+        when(destinationAttribute.getName()).thenReturn(destinationName);
+        when(destinationAttribute.getDescription()).thenReturn(JsonUtil.asJson(destinationDefinition));
+
+        FindAttributesResults destinationResults = mock(FindAttributesResults.class);
+        when(destinationResults.getResults()).thenReturn(List.of(destinationAttribute));
+
+        FindAttributesResults noGlobalFeatures = mock(FindAttributesResults.class);
+        when(noGlobalFeatures.getResults()).thenReturn(List.of());
+
+        Group group = mock(Group.class);
+        when(group.getExtension()).thenReturn("test-group");
+        when(group.getGroupPath()).thenReturn(groupingPath);
+
+        GroupAttributeResults destinationAssignments = mock(GroupAttributeResults.class);
+        when(destinationAssignments.getGroups()).thenReturn(List.of(group));
+        when(destinationAssignments.getGroupAttributes()).thenReturn(List.of());
+
+        doReturn(destinationResults)
+                .when(grouperService)
+                .findAttributesResults(currentUser, SYNC_DESTINATIONS_CHECKBOXES, SYNC_DESTINATIONS_LOCATION);
+        doReturn(destinationAssignments)
+                .when(grouperService)
+                .groupAttributeResults(currentUser, List.of(destinationName), groupingPath);
+        doThrow(new RuntimeException("Feature metadata unavailable"))
+                .when(grouperService)
+                .findAttributesResults(currentUser, featureStem + ":checkboxes", featureStem);
+        doReturn(noGlobalFeatures)
+                .when(grouperService)
+                .findAttributesResults(
+                        currentUser,
+                        "uh-settings:attributes:for-groups:uh-grouping:destination-features:all-destinations:checkboxes",
+                        "uh-settings:attributes:for-groups:uh-grouping:destination-features:all-destinations");
+
+        GroupingSyncDestinations result =
+                groupingOwnerService.groupingsSyncDestinations(currentUser, groupingPath);
+
+        assertEquals(1, result.getSyncDestinations().size());
+        GroupingSyncDestination destination = result.getSyncDestinations().get(0);
+        assertEquals(destinationName, destination.getName());
+        assertTrue(destination.getFeatures().isEmpty());
+    }
+
+    /**
+     * Verifies an assignment-state lookup error returns an empty result and sends the sync destination error email.
+     */
+    @Test
+    public void groupingsSyncDestinationsReturnsEmptyResultWhenFeatureAssignmentLookupFails() {
+        String currentUser = TEST_UIDS.get(0);
+        String destinationName =
+                "uh-settings:attributes:for-groups:uh-grouping:destinations:google-group";
+        String featureStem =
+                "uh-settings:attributes:for-groups:uh-grouping:destination-features:google-group";
+        String featureName = featureStem + ":enable";
+        String destinationAssignmentId = "destination-assignment-id";
+
+        GroupingSyncDestination destinationDefinition = new GroupingSyncDestination();
+        destinationDefinition.setDescription("Sync for ${srhfgs}");
+        destinationDefinition.setTooltip("Destination tooltip");
+
+        AttributesResult destinationAttribute = mock(AttributesResult.class);
+        when(destinationAttribute.getName()).thenReturn(destinationName);
+        when(destinationAttribute.getDescription()).thenReturn(JsonUtil.asJson(destinationDefinition));
+
+        FindAttributesResults destinationResults = mock(FindAttributesResults.class);
+        when(destinationResults.getResults()).thenReturn(List.of(destinationAttribute));
+
+        GroupingSyncDestinationFeature featureDefinition = new GroupingSyncDestinationFeature();
+        featureDefinition.setDescription("Enable feature");
+
+        AttributesResult featureAttribute = mock(AttributesResult.class);
+        when(featureAttribute.getName()).thenReturn(featureName);
+        when(featureAttribute.getDescription()).thenReturn(JsonUtil.asJson(featureDefinition));
+
+        FindAttributesResults featureResults = mock(FindAttributesResults.class);
+        when(featureResults.getResults()).thenReturn(List.of(featureAttribute));
+
+        FindAttributesResults noGlobalFeatures = mock(FindAttributesResults.class);
+        when(noGlobalFeatures.getResults()).thenReturn(List.of());
+
+        Group group = mock(Group.class);
+        when(group.getExtension()).thenReturn("test-group");
+        when(group.getGroupPath()).thenReturn(groupingPath);
+
+        GroupAttribute destinationAssignment = mock(GroupAttribute.class);
+        when(destinationAssignment.getAssignType()).thenReturn("group");
+        when(destinationAssignment.getAttributeName()).thenReturn(destinationName);
+        when(destinationAssignment.getAttributeAssignId()).thenReturn(destinationAssignmentId);
+
+        GroupAttributeResults destinationAssignments = mock(GroupAttributeResults.class);
+        when(destinationAssignments.getGroups()).thenReturn(List.of(group));
+        when(destinationAssignments.getGroupAttributes()).thenReturn(List.of(destinationAssignment));
+
+        doReturn(destinationResults)
+                .when(grouperService)
+                .findAttributesResults(currentUser, SYNC_DESTINATIONS_CHECKBOXES, SYNC_DESTINATIONS_LOCATION);
+        doReturn(destinationAssignments)
+                .when(grouperService)
+                .groupAttributeResults(currentUser, List.of(destinationName), groupingPath);
+        doReturn(featureResults)
+                .when(grouperService)
+                .findAttributesResults(currentUser, featureStem + ":checkboxes", featureStem);
+        doReturn(noGlobalFeatures)
+                .when(grouperService)
+                .findAttributesResults(
+                        currentUser,
+                        "uh-settings:attributes:for-groups:uh-grouping:destination-features:all-destinations:checkboxes",
+                        "uh-settings:attributes:for-groups:uh-grouping:destination-features:all-destinations");
+        doThrow(new RuntimeException("Feature assignment lookup unavailable"))
+                .when(grouperService)
+                .groupAttributeResultsForAssignment(currentUser, destinationAssignmentId, featureName);
+
+        clearInvocations(emailService);
+
+        GroupingSyncDestinations result =
+                groupingOwnerService.groupingsSyncDestinations(currentUser, groupingPath);
+
+        assertEquals("FAILURE", result.getResultCode());
+        assertTrue(result.getSyncDestinations().isEmpty());
+        verify(emailService).sendWithStack(any(Exception.class), eq("Sync Destination Error"), anyString());
     }
 
     @Test

@@ -29,6 +29,7 @@ public class GroupAttributeTest {
         assertNotNull(new GroupAttribute(new WsAttributeAssign()));
     }
 
+    /** Verifies attribute assignment IDs are exposed and absent IDs return empty strings. */
     @Test
     public void accessors() {
         GroupAttribute groupAttribute =
@@ -39,11 +40,21 @@ public class GroupAttributeTest {
         assertEquals("group-path", groupAttribute.getGroupPath());
         assertEquals(TRIO, groupAttribute.getAttributeName());
 
+        WsAttributeAssign assignment = new WsAttributeAssign();
+        assignment.setId("destination-assignment-id");
+        assignment.setOwnerAttributeAssignId("parent-assignment-id");
+        groupAttribute = new GroupAttribute(assignment);
+        assertEquals("destination-assignment-id", groupAttribute.getAttributeAssignId());
+        assertEquals("parent-assignment-id", groupAttribute.getOwnerAttributeAssignId());
+
         groupAttribute =
                 groupingsTestConfiguration.attributeAssignFailureTestData();
         assertNotNull(groupAttribute);
         assertEquals("FAILURE", groupAttribute.getResultCode());
         assertEquals("", groupAttribute.getGroupPath());
         assertEquals("", groupAttribute.getAttributeName());
+        GroupAttribute emptyAssignment = new GroupAttribute(new WsAttributeAssign());
+        assertEquals("", emptyAssignment.getAttributeAssignId());
+        assertEquals("", emptyAssignment.getOwnerAttributeAssignId());
     }
 }

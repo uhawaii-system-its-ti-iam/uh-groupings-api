@@ -35,6 +35,17 @@ public class GroupAttribute extends Results {
         return assignType != null ? assignType : "";
     }
 
+    public String getAttributeAssignId() {
+        String id = this.wsAttributeAssign.getId();
+        return id != null ? id : "";
+    }
+
+    public String getOwnerAttributeAssignId() {
+        String id = this.wsAttributeAssign.getOwnerAttributeAssignId();
+        return id != null ? id : "";
+    }
+
+
     @Override public String getResultCode() {
         return getAttributeName().equals("") ? "FAILURE" : "SUCCESS";
     }

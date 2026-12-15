@@ -1,5 +1,6 @@
 package edu.hawaii.its.api.service;
 
+import java.util.List;
 import java.util.regex.Pattern;
 
 import jakarta.annotation.PostConstruct;
@@ -18,10 +19,16 @@ import edu.hawaii.its.api.groupings.GroupingUpdateDescriptionResult;
 import edu.hawaii.its.api.groupings.GroupingUpdateOptAttributeResult;
 import edu.hawaii.its.api.groupings.GroupingUpdateSyncDestResult;
 import edu.hawaii.its.api.groupings.GroupingUpdatedAttributeResult;
+import edu.hawaii.its.api.groupings.GroupingResult;
+import edu.hawaii.its.api.groupings.GroupingSyncDestinationFeature;
+import edu.hawaii.its.api.util.JsonUtil;
 import edu.hawaii.its.api.type.OptRequest;
 import edu.hawaii.its.api.wrapper.AssignAttributesResults;
 import edu.hawaii.its.api.wrapper.AssignGrouperPrivilegesResult;
 import edu.hawaii.its.api.wrapper.GroupAttributeResults;
+import edu.hawaii.its.api.wrapper.AttributesResult;
+import edu.hawaii.its.api.wrapper.FindAttributesResults;
+import edu.hawaii.its.api.wrapper.GroupAttribute;
 
 @Service
 public class GroupingAttributeService {
@@ -192,9 +199,216 @@ public class GroupingAttributeService {
             throw new AccessDeniedException();
         }
     }
+    /**
+     * Updates a Grouping's sync destination feature, then passes the Group object to GrouperFactoryService to be saved in Grouper.
+     */
     public GroupingUpdateSyncDestResult updateGroupingSyncDest(String groupPath, String currentUser, String id, boolean status) {
-        GroupingUpdatedAttributeResult updatedAttributeResult = changeGroupAttributeStatus(groupPath, currentUser, id, status);
+        if (!status) {
+            checkPrivileges(groupPath, currentUser);
+            removeSyncDestinationFeatures(groupPath, currentUser, id);
+        }
+
+        GroupingUpdatedAttributeResult updatedAttributeResult =
+                changeGroupAttributeStatus(groupPath, currentUser, id, status);
         return new GroupingUpdateSyncDestResult(updatedAttributeResult);
+    }
+    /**
+     * Helper method to removes all features from a destination assignment on a grouping.
+     */
+    private void removeSyncDestinationFeatures(
+            String groupPath,
+            String currentUser,
+            String destinationName) {
+        String destinationAssignmentId =
+                findDestinationAssignmentId(groupPath, currentUser, destinationName);
+
+        if (destinationAssignmentId.isEmpty()) {
+            return;
+        }
+
+        List<GroupAttribute> featureAssignments =
+                grouperService.groupAttributeResultsForAssignment(
+                                currentUser, destinationAssignmentId)
+                        .getGroupAttributes();
+
+        for (GroupAttribute featureAssignment : featureAssignments) {
+            if (!"group_asgn".equals(featureAssignment.getAssignType())
+                    || !destinationAssignmentId.equals(featureAssignment.getOwnerAttributeAssignId())) {
+                continue;
+            }
+
+            AssignAttributesResults removalResult =
+                    grouperService.assignAttributesToAssignmentResults(
+                            currentUser,
+                            "group_asgn",
+                            OPERATION_REMOVE_ATTRIBUTE,
+                            destinationAssignmentId,
+                            featureAssignment.getAttributeName(),
+                            true);
+
+            if (!SUCCESS.equals(removalResult.getResultCode())) {
+                throw new GrouperException(
+                        "Unable to remove destination feature: "
+                                + featureAssignment.getAttributeName());
+            }
+        }
+    }
+    /**
+     * Updates a Grouping's sync destination feature, then passes the Group object to GrouperFactoryService to be saved in Grouper.
+     */
+
+    public GroupingUpdatedAttributeResult updateGroupingSyncFeature(
+            String groupPath,
+            String currentUser,
+            String destinationName,
+            String featureName,
+            boolean enabled) {
+        validateGroupingSyncFeatureUpdate(
+                groupPath, currentUser, destinationName, featureName, enabled);
+
+        String destinationAssignmentId =
+                findDestinationAssignmentId(groupPath, currentUser, destinationName);
+
+        if (enabled && destinationAssignmentId.isEmpty()) {
+            GroupingUpdatedAttributeResult destinationResult =
+                    assignAttribute(currentUser, destinationName, groupPath);
+
+            if (!SUCCESS.equals(destinationResult.getResultCode())) {
+                return destinationResult;
+            }
+
+            destinationAssignmentId =
+                    findDestinationAssignmentId(groupPath, currentUser, destinationName);
+        }
+
+        if (destinationAssignmentId.isEmpty()) {
+            throw new GrouperException("Cannot update a feature without its destination assignment.");
+        }
+
+        String operation = enabled ? OPERATION_ASSIGN_ATTRIBUTE : OPERATION_REMOVE_ATTRIBUTE;
+        AssignAttributesResults assignmentResult =
+                grouperService.assignAttributesToAssignmentResults(
+                        currentUser,
+                        "group_asgn",
+                        operation,
+                        destinationAssignmentId,
+                        featureName,
+                        true);
+
+        GroupingUpdatedAttributeResult result =
+                new GroupingUpdatedAttributeResult(assignmentResult);
+
+        if (SUCCESS.equals(result.getResultCode())) {
+            timestampService.update(new GroupingResult() {
+                @Override
+                public String getResultCode() {
+                    return result.getResultCode();
+                }
+
+                @Override
+                public String getGroupPath() {
+                    return groupPath;
+                }
+            });
+        }
+
+        return result;
+    }
+
+    /**
+     * Helper method that finds the assignment ID for a destination assignment on a grouping.
+     */
+    private String findDestinationAssignmentId(
+            String groupPath,
+            String currentUser,
+            String destinationName) {
+        return grouperService.groupAttributeResults(
+                        currentUser, List.of(destinationName), groupPath)
+                .getGroupAttributes().stream()
+                .filter(attribute -> "group".equals(attribute.getAssignType()))
+                .filter(attribute -> destinationName.equals(attribute.getAttributeName()))
+                .map(attribute -> attribute.getAttributeAssignId())
+                .findFirst()
+                .orElse("");
+    }
+
+    /**
+     * Checks privileges and protected-feature rules before a sync destination feature is changed.
+     */
+    public void validateGroupingSyncFeatureUpdate(
+            String groupPath,
+            String currentUser,
+            String destinationName,
+            String featureName,
+            boolean requestedEnabled) {
+        checkPrivileges(groupPath, currentUser);
+        ensureFeatureCanBeDisabled(
+                groupPath, currentUser, destinationName, featureName, requestedEnabled);
+    }
+
+    /**
+     * Prevents disabling a feature that is protected and currently enabled on the destination.
+     */
+    private void ensureFeatureCanBeDisabled(
+            String groupPath,
+            String currentUser,
+            String destinationName,
+            String featureName,
+            boolean requestedEnabled) {
+        // Enabling a feature is allowed by this protection check.
+        if (requestedEnabled) {
+            return;
+        }
+        String featureStem = featureName.substring(0, featureName.lastIndexOf(':'));
+
+        FindAttributesResults metadataResults = grouperService.findAttributesResults(
+                currentUser,
+                featureStem + ":checkboxes",
+                featureStem);
+
+        AttributesResult featureMetadataResult = metadataResults.getResults().stream()
+                .filter(result -> featureName.equals(result.getName()))
+                .findFirst()
+                .orElseThrow(() -> new AccessDeniedException(
+                        "Feature metadata is unavailable; refusing to disable the feature."));
+
+        GroupingSyncDestinationFeature featureMetadata =
+                JsonUtil.asObject(
+                        featureMetadataResult.getDescription(),
+                        GroupingSyncDestinationFeature.class);
+
+        if (featureMetadata == null) {
+            throw new AccessDeniedException(
+                    "Feature metadata is invalid; refusing to disable the feature.");
+        }
+
+        if (!Boolean.TRUE.equals(featureMetadata.getProtectedFeature())) {
+            return;
+        }
+
+        GroupAttributeResults destinationAssignments = grouperService.groupAttributeResults(
+                currentUser,
+                List.of(destinationName),
+                groupPath);
+
+        String destinationAssignmentId = destinationAssignments.getGroupAttributes().stream()
+                .filter(attribute -> "group".equals(attribute.getAssignType()))
+                .filter(attribute -> destinationName.equals(attribute.getAttributeName()))
+                .map(attribute -> attribute.getAttributeAssignId())
+                .findFirst()
+                .orElse("");
+
+        boolean featureIsEnabled = !destinationAssignmentId.isEmpty()
+                && grouperService.groupAttributeResultsForAssignment(
+                        currentUser, destinationAssignmentId, featureName)
+                .getGroupAttributes().stream()
+                .anyMatch(attribute ->
+                        "group_asgn".equals(attribute.getAssignType())
+                                && featureName.equals(attribute.getAttributeName()));
+
+        if (featureIsEnabled) {
+            throw new AccessDeniedException("An enabled protected feature cannot be disabled.");
+        }
     }
 
     /**
