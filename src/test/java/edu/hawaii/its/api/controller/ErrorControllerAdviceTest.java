@@ -151,6 +151,24 @@ public class ErrorControllerAdviceTest {
     }
 
     @Test
+    public void exhaustedGrouperRetriesReturn503AndDelegateNotification() {
+        EmailService emailService = mock(EmailService.class);
+        ErrorControllerAdvice advice = new ErrorControllerAdvice(emailService);
+        var failure = new edu.hawaii.its.api.exception.GrouperException(
+                "GetMembersCommand failed after 3 attempt(s)", new java.net.SocketException("Broken pipe"));
+
+        for (int poll = 0; poll < 2; poll++) {
+            ResponseEntity<ApiError> response = advice.handleGrouperException(failure);
+            assertEquals(HttpStatus.SERVICE_UNAVAILABLE, response.getStatusCode());
+            assertEquals("BACKEND_UNAVAILABLE", response.getBody().getResultCode());
+            assertNull(response.getBody().getStackTrace());
+        }
+
+        verify(emailService, org.mockito.Mockito.times(2)).reportGrouperFailure(anyString(), eq(failure));
+        verify(emailService, org.mockito.Mockito.never()).sendWithStack(eq(failure), anyString(), anyString());
+    }
+
+    @Test
     public void testJwtException() {
         EmailService emailService = mock(EmailService.class);
         ErrorControllerAdvice advice = new ErrorControllerAdvice(emailService);

@@ -21,7 +21,7 @@ public class TestGroupSaveCommand {
 
     @Test
     public void setGroupingPath() {
-        assertNotNull(new GroupSaveCommand().setGroupingPath(""));
+        assertNotNull(new GroupSaveCommand().setGroupingPath("", ""));
     }
 
     @Test

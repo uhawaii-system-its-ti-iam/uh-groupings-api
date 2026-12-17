@@ -3,6 +3,7 @@ package edu.hawaii.its.api.wrapper;
 import java.util.List;
 
 import edu.internet2.middleware.grouperClient.api.GcGetSubjects;
+import edu.internet2.middleware.grouperClient.ws.beans.WsGroupLookup;
 import edu.internet2.middleware.grouperClient.ws.beans.WsGetSubjectsResults;
 import edu.internet2.middleware.grouperClient.ws.beans.WsSubjectLookup;
 
@@ -60,8 +61,8 @@ public class SubjectsCommand extends GrouperCommand<SubjectsCommand> implements 
         return this;
     }
 
-    public SubjectsCommand assignGroupingPath(String groupingPath) {
-        this.gcGetSubjects.assignGroupLookup(groupLookup(groupingPath));
+    public SubjectsCommand assignGroupingPath(String groupingPath, String grouperUuid) {
+        this.gcGetSubjects.assignGroupLookup(new WsGroupLookup(groupingPath, grouperUuid));
         return this;
     }
 

@@ -20,9 +20,8 @@ import edu.hawaii.its.api.wrapper.Subject;
 import edu.hawaii.its.api.wrapper.SubjectsResults;
 
 /**
- * Checks, against Grouper, the answers that bulk imports rely on (see "Bulk Request Batching" in AGENTS.md). Every
- * request in this class only reads from Grouper. With a batch size of 2, a handful of identifiers spans several
- * Grouper requests.
+ * Checks, against Grouper, the answers that bulk imports rely on. Every request in this class only reads
+ * from Grouper. With a batch size of 2, a handful of identifiers spans several Grouper requests.
  */
 @ActiveProfiles("integrationTest")
 @SpringBootTest(classes = { SpringBootWebApplication.class },

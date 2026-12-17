@@ -7,14 +7,19 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.LongSupplier;
 
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import edu.hawaii.its.api.exception.AccessDeniedException;
+import edu.hawaii.its.api.exception.GrouperException;
 import edu.hawaii.its.api.type.AsyncJobProgress;
 import edu.hawaii.its.api.type.AsyncJobResult;
 
@@ -30,6 +35,7 @@ public class AsyncJobsManager {
     private static final Log logger = LogFactory.getLog(AsyncJobsManager.class);
 
     private final MemberService memberService;
+    private final EmailService emailService;
 
     private final ConcurrentMap<Integer, Job> jobs = new ConcurrentHashMap<>();
 
@@ -40,22 +46,24 @@ public class AsyncJobsManager {
     private final long finishedJobRetentionNanos;
 
     @Autowired
-    public AsyncJobsManager(MemberService memberService,
+    public AsyncJobsManager(MemberService memberService, EmailService emailService,
             @Value("${groupings.api.async.finished-job-retention-millis}") long finishedJobRetentionMillis) {
-        this(memberService, System::nanoTime, Duration.ofMillis(finishedJobRetentionMillis));
+        this(memberService, emailService, System::nanoTime, Duration.ofMillis(finishedJobRetentionMillis));
     }
 
     /**
      * @param memberService        checks the role of the current user
+     * @param emailService         reports failed Grouper jobs
      * @param nanoTime             the current time in nanoseconds, from a clock that only moves forward
      * @param finishedJobRetention how long a finished job is kept after it finishes
      */
-    AsyncJobsManager(MemberService memberService, LongSupplier nanoTime, Duration finishedJobRetention) {
+    AsyncJobsManager(MemberService memberService, EmailService emailService, LongSupplier nanoTime, Duration finishedJobRetention) {
         if (finishedJobRetention.isNegative() || finishedJobRetention.isZero()) {
             throw new IllegalArgumentException(
                     "The time a finished async job is kept must be positive: " + finishedJobRetention);
         }
         this.memberService = memberService;
+        this.emailService = emailService;
         this.nanoTime = nanoTime;
         this.finishedJobRetentionNanos = finishedJobRetention.toNanos();
     }
@@ -72,8 +80,18 @@ public class AsyncJobsManager {
         Integer jobId = job.hashCode();
         Job tracked = new Job(job, progress);
         jobs.put(jobId, tracked);
+        String requestUri = RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
+                ? attributes.getRequest().getRequestURI() : null;
+        String path = StringUtils.hasText(requestUri) ? requestUri : "async job " + jobId;
         // Runs at once if the job has already finished.
-        job.whenComplete((result, failure) -> tracked.finishedAt = nanoTime.getAsLong());
+        job.whenComplete((result, failure) -> {
+            tracked.finishedAt = nanoTime.getAsLong();
+            int index = ExceptionUtils.indexOfType(failure, GrouperException.class);
+            if (index >= 0) {
+                emailService.reportGrouperFailure(path, (GrouperException) ExceptionUtils.getThrowableList(failure)
+                        .get(index));
+            }
+        });
         return jobId;
     }
 

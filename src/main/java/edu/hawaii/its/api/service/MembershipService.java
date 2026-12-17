@@ -124,6 +124,9 @@ public class MembershipService {
         try {
             groupPaths = groupingsService.allGroupPaths(uid);
         } catch (Exception e) {
+            if (ExecutorService.isTransientTransportFailure(e)) {
+                throw e;
+            }
             logger.warn("membershipResults;" + e);
             return manageSubjectResults;
         }
@@ -177,6 +180,9 @@ public class MembershipService {
         try {
             return groupingsService.ownerGroupingPaths(groupings.stream().map(Group::getGroupPath).toList());
         } catch (Exception e) {
+            if (ExecutorService.isTransientTransportFailure(e)) {
+                throw e;
+            }
             logger.warn("ownerGroupingPaths failed", e);
             return Collections.emptySet();
         }

@@ -299,8 +299,7 @@ public class ErrorControllerAdvice {
         ServletRequestAttributes attributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
         String path = attributes != null ? attributes.getRequest().getRequestURI() : "unknown";
 
-        logger.error("Backend dependency unavailable for path: " + path, ex);
-        emailService.sendWithStack(ex, "Grouper Exception", path);
+        emailService.reportGrouperFailure(path, ex);
 
         ApiError.Builder errorBuilder = new ApiError.Builder()
                 .status(HttpStatus.SERVICE_UNAVAILABLE)

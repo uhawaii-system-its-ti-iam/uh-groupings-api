@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.verify;
 
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
@@ -33,6 +34,9 @@ public class AsyncJobsManagerTest {
     @MockitoBean
     private MemberService memberService;
 
+    @MockitoBean
+    private EmailService emailService;
+
     @Autowired
     private AsyncJobsManager asyncJobsManager;
 
@@ -40,6 +44,17 @@ public class AsyncJobsManagerTest {
     public void beforeEach() {
         doReturn(true).when(memberService).isCurrentUserAdmin();
         doReturn(true).when(memberService).isCurrentUserOwner();
+    }
+
+    @Test
+    void reportsFailedGrouperJobEvenIfItIsNeverPolled() {
+        CompletableFuture<?> job = new CompletableFuture<>();
+        int jobId = asyncJobsManager.putJob(job);
+        GrouperException failure = new GrouperException("GetMembersCommand failed");
+
+        job.completeExceptionally(new CompletionException(failure));
+
+        verify(emailService).reportGrouperFailure("async job " + jobId, failure);
     }
 
     @Test
@@ -134,7 +149,7 @@ public class AsyncJobsManagerTest {
     @Test
     public void evictFinishedJobsForgetsACompletedJobOnceItsRetentionHasPassed() {
         AtomicLong now = new AtomicLong();
-        AsyncJobsManager manager = new AsyncJobsManager(memberService, now::get, RETENTION);
+        AsyncJobsManager manager = new AsyncJobsManager(memberService, emailService, now::get, RETENTION);
         Integer jobId = manager.putJob(CompletableFuture.completedFuture("completedJob"));
         assertEquals("COMPLETED", manager.getJobResult(jobId).getStatus());
 
@@ -155,7 +170,7 @@ public class AsyncJobsManagerTest {
     @Test
     public void evictFinishedJobsForgetsAFailedJobThatWasNeverPolled() {
         AtomicLong now = new AtomicLong();
-        AsyncJobsManager manager = new AsyncJobsManager(memberService, now::get, RETENTION);
+        AsyncJobsManager manager = new AsyncJobsManager(memberService, emailService, now::get, RETENTION);
         Integer jobId = manager.putJob(
                 CompletableFuture.failedFuture(new CompletionException(new GrouperException("Grouper unavailable"))));
 
@@ -169,7 +184,7 @@ public class AsyncJobsManagerTest {
     @Test
     public void evictFinishedJobsKeepsAJobInProgressAndCountsTheRetentionFromWhenItFinishes() {
         AtomicLong now = new AtomicLong();
-        AsyncJobsManager manager = new AsyncJobsManager(memberService, now::get, RETENTION);
+        AsyncJobsManager manager = new AsyncJobsManager(memberService, emailService, now::get, RETENTION);
         CompletableFuture<String> job = new CompletableFuture<>();
         Integer jobId = manager.putJob(job, new AsyncJobProgress());
 
@@ -191,9 +206,9 @@ public class AsyncJobsManagerTest {
     @Test
     public void constructorRejectsARetentionThatIsNotPositive() {
         assertThrows(IllegalArgumentException.class,
-                () -> new AsyncJobsManager(memberService, System::nanoTime, Duration.ZERO));
+                () -> new AsyncJobsManager(memberService, emailService, System::nanoTime, Duration.ZERO));
         assertThrows(IllegalArgumentException.class,
-                () -> new AsyncJobsManager(memberService, System::nanoTime, Duration.ofMillis(-1)));
+                () -> new AsyncJobsManager(memberService, emailService, System::nanoTime, Duration.ofMillis(-1)));
     }
 
     @Test

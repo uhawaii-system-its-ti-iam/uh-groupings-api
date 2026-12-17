@@ -17,7 +17,7 @@ public class TestSubjectsCommand {
     @Test
     public void execute() {
         SubjectsCommand subjectsCommand = new SubjectsCommand();
-        assertNotNull(subjectsCommand.assignGroupingPath(""));
+        assertNotNull(subjectsCommand.assignGroupingPath("", ""));
         assertThrows(RuntimeException.class, subjectsCommand::execute);
     }
 

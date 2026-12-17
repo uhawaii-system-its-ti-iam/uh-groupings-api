@@ -1,99 +1,131 @@
 package edu.hawaii.its.api.service;
 
+import java.io.EOFException;
+import java.io.IOException;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.SocketTimeoutException;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
 
+import org.apache.commons.lang3.exception.ExceptionUtils;
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
 import org.springframework.stereotype.Service;
 
-import edu.hawaii.its.api.wrapper.GrouperCommand;
-import edu.hawaii.its.api.wrapper.Command;
-import edu.hawaii.its.api.wrapper.Results;
-
-import edu.internet2.middleware.grouperClientExt.org.apache.commons.logging.Log;
-import edu.internet2.middleware.grouperClientExt.org.apache.commons.logging.LogFactory;
-
 import edu.hawaii.its.api.exception.GrouperException;
+import edu.hawaii.its.api.wrapper.Command;
+import edu.hawaii.its.api.wrapper.GrouperCommand;
+import edu.hawaii.its.api.wrapper.Results;
+import edu.hawaii.its.api.wrapper.UpdateTimestampCommand;
+import edu.internet2.middleware.grouperClient.GrouperClientWsException;
+import edu.internet2.middleware.grouperClient.ws.GcWebServiceError;
 
 @Service
 public class ExecutorService {
-    protected final Log logger = LogFactory.getLog(getClass());
-
-    private static final int MAX_RETRIES = 2;
-    private static final int DELAY = 500;
-    private static final int MAX_JITTER = 500;
+    private static final Log logger = LogFactory.getLog(ExecutorService.class);
+    private static final List<Long> RETRY_DELAYS_MILLIS = List.of(1000L, 2000L);
+    private static final int TIMESTAMP_RETRY_STEP_MILLIS = 500;
 
     public <T extends Results> T execute(Command<T> command) {
-
-        boolean retry = false;
-
-        if (command instanceof GrouperCommand) {
-            retry = ((GrouperCommand<?>) command).isRetry();
+        if (command instanceof GrouperCommand<?> grouperCommand && grouperCommand.isRetry()) {
+            return execute(command, RETRY_DELAYS_MILLIS, grouperCommand.isRetryOnFailureResult());
         }
+        return execute(command, List.of(), false);
+    }
 
-        String text = "execute; " + command.getClass().getSimpleName() + ": ";
-        T result = null;
-        Exception ex = null;
-        String failure = null;
-        boolean interrupted = false;
-        int attempts = 0;
-        boolean tryAgain = true;
+    // BatchExecutor owns the retry budget for batches.
+    <T extends Results> T executeOnce(Command<T> command) {
+        return execute(command, List.of(), false);
+    }
 
-        while (tryAgain) {
-            ex = null;
+    private <T extends Results> T execute(Command<T> command, List<Long> delays, boolean retryOnFailureResult) {
+        String operation = command.getClass().getSimpleName();
+        boolean timestampUpdate = command instanceof UpdateTimestampCommand;
+        for (int attempt = 1; ; attempt++) {
+            T result = null;
+            GrouperException failure = null;
+            String retryReason;
             try {
                 result = command.execute();
-                if (result.getResultCode().startsWith("SUCCESS")) {
-                    logger.debug(text + "execution success");
+                if (!retryOnFailureResult) {
                     return result;
                 }
-                failure = "resultCode: " + result.getResultCode();
+                String resultCode = result.getResultCode();
+                if (resultCode != null && resultCode.startsWith("SUCCESS")) {
+                    return result;
+                }
+                if (attempt > delays.size()) {
+                    logger.warn(operation + " failed after " + attempt + " attempt(s) (result code " + resultCode + ")");
+                    return result;
+                }
+                retryReason = "result code " + resultCode;
             } catch (Exception e) {
-                ex = e;
-                failure = e.toString();
+                failure = new GrouperException(
+                        operation + " failed after " + attempt + " attempt(s)", e);
+                if (attempt > delays.size() || (!isTransientTransportFailure(e)
+                        && !(timestampUpdate && isTimestampLockConflict(e)))) {
+                    throw failure;
+                }
+                retryReason = failure.causeType();
             }
-            attempts++;
 
-            tryAgain = retry && attempts <= MAX_RETRIES;
-            if (tryAgain) {
-                // A failure that a retry may still fix is a warning; only the final failure is an error.
-                long wait = retryDelayMillis(attempts - 1);
-                logger.warn(text + "Execution failed (" + failure + "), retrying in " + wait + " ms (attempt "
-                        + (attempts + 1) + " of " + (MAX_RETRIES + 1) + ")");
-                delay(wait);
-                // An interrupted thread would retry without waiting; stop instead.
-                interrupted = Thread.currentThread().isInterrupted();
-                tryAgain = !interrupted;
+            // Timestamp writes that collided across instances need different retry times.
+            long delay = timestampUpdate ? timestampRetryDelayMillis(attempt) : delays.get(attempt - 1);
+            logger.warn(operation + " attempt " + attempt + " failed (" + retryReason
+                    + "), retrying in " + delay + " ms");
+            try {
+                delay(delay);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                if (failure != null) {
+                    throw failure;
+                }
+                return result;
             }
         }
-
-        String attemptsText = retry
-                ? " after " + attempts + " attempt(s)" + (interrupted ? ", interrupted while waiting to retry" : "")
-                : "";
-        if (ex != null) {
-            logger.error(text + "Execution failed" + attemptsText + ": " + failure);
-            throw new GrouperException("GrouperClient execution failed: " + command.getClass().getSimpleName(), ex);
-        }
-        if (retry) {
-            logger.warn(text + "Execution failed" + attemptsText + " (" + failure + ")");
-        }
-        return result;
     }
 
-    /**
-     * The wait before retrying after failed attempt i (0-based): DELAY * (i + 1) plus up to MAX_JITTER of random
-     * jitter. The jitter spreads out the retries of requests that failed together, such as concurrent updates of
-     * the same group's timestamp, so they don't collide again.
-     */
-    protected long retryDelayMillis(int i) {
-        // Not security-sensitive: only spreads out retries.
-        return (long) DELAY * (i + 1) + ThreadLocalRandom.current().nextInt(MAX_JITTER);
+    long timestampRetryDelayMillis(int attempt) {
+        return (long) TIMESTAMP_RETRY_STEP_MILLIS * attempt
+                + ThreadLocalRandom.current().nextInt(TIMESTAMP_RETRY_STEP_MILLIS);
     }
 
-    protected void delay(long millis) {
-        try {
-            Thread.sleep(millis);
-        } catch (InterruptedException ie) {
-            // Keep the interrupt for the caller; execute() logs that it stopped retrying.
-            Thread.currentThread().interrupt();
+    private static boolean isTimestampLockConflict(Throwable failure) {
+        return ExceptionUtils.getThrowableList(failure).stream()
+                .map(Throwable::toString)
+                .anyMatch(detail -> detail.contains("OptimisticLockException")
+                        || detail.contains("StaleObjectStateException"));
+    }
+
+    static boolean isTransientTransportFailure(Throwable failure) {
+        List<Throwable> causes = ExceptionUtils.getThrowableList(failure);
+        if (causes.stream().anyMatch(cause -> cause instanceof GcWebServiceError
+                || cause instanceof GrouperClientWsException)) {
+            return false;
         }
+        return causes.stream().anyMatch(ExecutorService::isTransportCause);
+    }
+
+    private static boolean isTransportCause(Throwable cause) {
+        if (cause instanceof ConnectException || cause instanceof SocketTimeoutException
+                || cause instanceof EOFException || cause instanceof NoRouteToHostException) {
+            return true;
+        }
+        // The HTTP client also exposes timeouts and a missing response as specific IOException subclasses.
+        if (!(cause instanceof IOException)) {
+            return false;
+        }
+        String type = cause.getClass().getSimpleName();
+        String message = String.valueOf(cause.getMessage()).toLowerCase(Locale.ROOT);
+        return type.equals("ConnectTimeoutException") || type.equals("NoHttpResponseException")
+                || type.equals("ConnectionClosedException") || type.equals("TruncatedChunkException")
+                || message.contains("broken pipe") || message.contains("connection reset")
+                || message.contains("connection aborted") || message.contains("network is unreachable");
+    }
+
+    protected void delay(long millis) throws InterruptedException {
+        Thread.sleep(millis);
     }
 }
