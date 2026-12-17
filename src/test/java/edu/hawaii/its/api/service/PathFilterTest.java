@@ -1,5 +1,6 @@
 package edu.hawaii.its.api.service;
 
+import static edu.hawaii.its.api.service.PathFilter.memberGroupingPaths;
 import static edu.hawaii.its.api.service.PathFilter.nameGroupingPath;
 import static edu.hawaii.its.api.service.PathFilter.onlyGroupingPaths;
 import static edu.hawaii.its.api.service.PathFilter.parentGroupingPath;
@@ -17,6 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -93,6 +96,44 @@ public class PathFilterTest {
         testPathList.add(basisPath);
         testPathList.add(groupinPath);
         assertThat(filterPaths(testPathList, onlyGroupingPaths()).size(), equalTo(1));
+    }
+
+    @Test
+    public void memberGroupingPathsKeepsGroupingsListedInBasisOrInclude() {
+        List<String> groupPaths = Arrays.asList(
+                "tmp:grouping-a", "tmp:grouping-a:basis",
+                "tmp:grouping-b", "tmp:grouping-b:include",
+                "tmp:grouping-c", "tmp:grouping-c:basis", "tmp:grouping-c:include", "tmp:grouping-c:owners");
+
+        assertEquals(Arrays.asList("tmp:grouping-a", "tmp:grouping-b", "tmp:grouping-c"),
+                memberGroupingPaths(groupPaths));
+    }
+
+    /**
+     * The groups that make up a basis, and other groups a subject is listed in, are not groupings, although their
+     * paths end in none of the grouping subgroup names. They must not be listed as memberships.
+     */
+    @Test
+    public void memberGroupingPathsLeavesOutGroupsThatAreNotGroupings() {
+        List<String> groupPaths = Arrays.asList(
+                "hawaii.edu:store:hris:uhBargainingUnit:08",
+                "hawaii.edu:store:hris:eac:22050031000",
+                "hawaii.edu:store:hris:jobCode:9104C",
+                "hawaii.edu:store:hris:jobCode:9104*",
+                "hawaii.edu:custom:test:population:basis:100",
+                "uh-settings:groupingAdmins",
+                "tmp:grouping-a", "tmp:grouping-a:basis");
+
+        assertEquals(Collections.singletonList("tmp:grouping-a"), memberGroupingPaths(groupPaths));
+    }
+
+    @Test
+    public void memberGroupingPathsLeavesOutGroupingsThatDoNotListTheSubject() {
+        // Excluded: Grouper does not list the subject in the grouping's own path.
+        assertTrue(memberGroupingPaths(Arrays.asList("tmp:grouping-a:basis", "tmp:grouping-a:exclude")).isEmpty());
+        // An owner who is not a member.
+        assertTrue(memberGroupingPaths(Collections.singletonList("tmp:grouping-a:owners")).isEmpty());
+        assertTrue(memberGroupingPaths(Collections.emptyList()).isEmpty());
     }
 
     @Test

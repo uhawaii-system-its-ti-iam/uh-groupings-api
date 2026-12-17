@@ -98,6 +98,14 @@ public class GroupingsService {
         return new GroupingPaths(new ArrayList<>(filtered.subList(offset, end)), page, pageSize, filtered.size());
     }
 
+    /**
+     * The paths of all groupings, from the cached grouping catalog. The catalog is refreshed every
+     * groupings.catalog.refresh-ms (1 min), so a grouping created since the last refresh is not in it yet.
+     */
+    public Set<String> cachedGroupingPaths() {
+        return groupingCatalog().stream().map(GroupingPath::getPath).collect(Collectors.toSet());
+    }
+
     public synchronized void invalidateGroupingCatalog() {
         groupingCatalogSnapshot = null;
     }

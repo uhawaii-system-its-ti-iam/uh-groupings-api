@@ -1,5 +1,7 @@
 package edu.hawaii.its.api.wrapper;
 
+import java.util.List;
+
 import edu.internet2.middleware.grouperClient.api.GcAssignAttributes;
 import edu.internet2.middleware.grouperClient.ws.beans.WsAssignAttributesResults;
 
@@ -38,6 +40,13 @@ public class AssignAttributesCommand extends GrouperCommand<AssignAttributesComm
 
     public AssignAttributesCommand addGroupPath(String groupPath) {
         this.gcAssignAttributes.addOwnerGroupName(groupPath);
+        return this;
+    }
+
+    public AssignAttributesCommand addGroupPaths(List<String> groupPaths) {
+        for (String groupPath : groupPaths) {
+            this.gcAssignAttributes.addOwnerGroupName(groupPath);
+        }
         return this;
     }
 
