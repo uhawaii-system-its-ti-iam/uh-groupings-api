@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -450,16 +451,25 @@ public class GroupingOwnerService {
 
             destination.setSynced(!destinationAssignmentId.isEmpty());
 
-            for (GroupingSyncDestinationFeature feature : destination.getFeatures()) {
-                boolean enabled = !destinationAssignmentId.isEmpty()
-                        && grouperService.groupAttributeResultsForAssignment(
-                                currentUser, destinationAssignmentId, feature.getName())
-                        .getGroupAttributes().stream()
-                        .anyMatch(attribute ->
-                                "group_asgn".equals(attribute.getAssignType())
-                                        && feature.getName().equals(attribute.getAttributeName()));
+            if (destinationAssignmentId.isEmpty()) {
+                destination.getFeatures().forEach(feature -> feature.setEnabled(false));
+                continue;
+            }
 
-                feature.setEnabled(enabled);
+            try {
+                GroupAttributeResults childAssignments =
+                        grouperService.groupAttributeResultsForAssignment(
+                                currentUser, destinationAssignmentId);
+                Set<String> enabledFeatureNames = childAssignments.getGroupAttributes().stream()
+                        .filter(attribute -> "group_asgn".equals(attribute.getAssignType()))
+                        .map(GroupAttribute::getAttributeName)
+                        .collect(Collectors.toSet());
+                destination.getFeatures().forEach(feature -> feature.setEnabled(enabledFeatureNames.contains(feature.getName())));
+            } catch (RuntimeException e) {
+                log.error(String.format("setFeatureAssignmentState; unable to read features for destination '%s': %s",
+                        destination.getName(),
+                        e.getMessage()), e);
+                destination.getFeatures().forEach(feature -> feature.setEnabled(false));
             }
         }
     }

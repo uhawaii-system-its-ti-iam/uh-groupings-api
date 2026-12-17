@@ -463,9 +463,6 @@ public class GroupingOwnerServiceTest {
         GroupAttributeResults enabledFeatureAssignments = mock(GroupAttributeResults.class);
         when(enabledFeatureAssignments.getGroupAttributes()).thenReturn(List.of(enabledFeatureAssignment));
 
-        GroupAttributeResults noGlobalFeatureAssignment = mock(GroupAttributeResults.class);
-        when(noGlobalFeatureAssignment.getGroupAttributes()).thenReturn(List.of());
-
         doReturn(destinationResults)
                 .when(grouperService)
                 .findAttributesResults(currentUser, SYNC_DESTINATIONS_CHECKBOXES, SYNC_DESTINATIONS_LOCATION);
@@ -483,10 +480,7 @@ public class GroupingOwnerServiceTest {
                         globalFeatureStem);
         doReturn(enabledFeatureAssignments)
                 .when(grouperService)
-                .groupAttributeResultsForAssignment(currentUser, destinationAssignmentId, featureName);
-        doReturn(noGlobalFeatureAssignment)
-                .when(grouperService)
-                .groupAttributeResultsForAssignment(currentUser, destinationAssignmentId, globalFeatureName);
+                .groupAttributeResultsForAssignment(currentUser, destinationAssignmentId);
 
         GroupingSyncDestinations result =
                 groupingOwnerService.groupingsSyncDestinations(currentUser, groupingPath);
@@ -504,6 +498,11 @@ public class GroupingOwnerServiceTest {
         assertEquals(featureName, feature.getName());
         assertEquals("Enable feature for test-group", feature.getDescription());
         assertTrue(feature.getEnabled());
+        GroupingSyncDestinationFeature globalFeature = destination.getFeatures().stream()
+                .filter(candidate -> globalFeatureName.equals(candidate.getName()))
+                .findFirst()
+                .orElseThrow();
+        assertFalse(globalFeature.getEnabled());
         assertTrue(destination.getFeatures().stream()
                 .anyMatch(candidate -> globalFeatureName.equals(candidate.getName())));
         assertFalse(destination.getFeatures().stream()
@@ -511,6 +510,10 @@ public class GroupingOwnerServiceTest {
                         || malformedFeatureName.equals(candidate.getName())
                         || hiddenGlobalFeatureName.equals(candidate.getName())
                         || malformedGlobalFeatureName.equals(candidate.getName())));
+        verify(grouperService, times(1))
+                .groupAttributeResultsForAssignment(currentUser, destinationAssignmentId);
+        verify(grouperService, never())
+                .groupAttributeResultsForAssignment(eq(currentUser), eq(destinationAssignmentId), anyString());
     }
 
     /**
@@ -572,10 +575,10 @@ public class GroupingOwnerServiceTest {
     }
 
     /**
-     * Verifies an assignment-state lookup error returns an empty result and sends the sync destination error email.
+     * Verifies an assignment-state lookup error does not drop its destination.
      */
     @Test
-    public void groupingsSyncDestinationsReturnsEmptyResultWhenFeatureAssignmentLookupFails() {
+    public void groupingsSyncDestinationsKeepsDestinationWhenFeatureAssignmentLookupFails() {
         String currentUser = TEST_UIDS.get(0);
         String destinationName =
                 "uh-settings:attributes:for-groups:uh-grouping:destinations:google-group";
@@ -638,16 +641,19 @@ public class GroupingOwnerServiceTest {
                         "uh-settings:attributes:for-groups:uh-grouping:destination-features:all-destinations");
         doThrow(new RuntimeException("Feature assignment lookup unavailable"))
                 .when(grouperService)
-                .groupAttributeResultsForAssignment(currentUser, destinationAssignmentId, featureName);
+                .groupAttributeResultsForAssignment(currentUser, destinationAssignmentId);
 
         clearInvocations(emailService);
 
         GroupingSyncDestinations result =
                 groupingOwnerService.groupingsSyncDestinations(currentUser, groupingPath);
 
-        assertEquals("FAILURE", result.getResultCode());
-        assertTrue(result.getSyncDestinations().isEmpty());
-        verify(emailService).sendWithStack(any(Exception.class), eq("Sync Destination Error"), anyString());
+        assertEquals(1, result.getSyncDestinations().size());
+        GroupingSyncDestination destination = result.getSyncDestinations().get(0);
+        assertEquals(destinationName, destination.getName());
+        assertFalse(destination.getFeatures().get(0).getEnabled());
+        verify(emailService, never())
+                .sendWithStack(any(Exception.class), eq("Sync Destination Error"), anyString());
     }
 
     @Test

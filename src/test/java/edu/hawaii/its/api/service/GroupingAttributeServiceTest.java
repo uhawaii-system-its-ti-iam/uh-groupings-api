@@ -72,6 +72,49 @@ class GroupingAttributeServiceTest {
 
     private final String groupPath = "path:to:grouping";
 
+    private void configureFeatureMetadata(
+            String destination,
+            String featureName,
+            String description) {
+        String destinationKey = destination.substring(destination.lastIndexOf(':') + 1);
+        String featureStem =
+                "uh-settings:attributes:for-groups:uh-grouping:destination-features:" + destinationKey;
+        WsAttributeDefName featureDefinition = new WsAttributeDefName();
+        featureDefinition.setName(featureName);
+        featureDefinition.setDescription(description);
+
+        FindAttributesResults metadataResults = new FindAttributesResults(null);
+        metadataResults.setResults(List.of(new AttributesResult(featureDefinition)));
+        doReturn(metadataResults)
+                .when(grouperService)
+                .findAttributesResults(ADMIN, featureStem + ":checkboxes", featureStem);
+
+        String globalFeatureStem =
+                "uh-settings:attributes:for-groups:uh-grouping:destination-features:all-destinations";
+        FindAttributesResults noGlobalFeatureMetadata = new FindAttributesResults(null);
+        noGlobalFeatureMetadata.setResults(List.of());
+        doReturn(noGlobalFeatureMetadata)
+                .when(grouperService)
+                .findAttributesResults(
+                        ADMIN, globalFeatureStem + ":checkboxes", globalFeatureStem);
+    }
+
+    private void configureNoFeatureMetadata(String destination) {
+        String destinationKey = destination.substring(destination.lastIndexOf(':') + 1);
+        String featureBase =
+                "uh-settings:attributes:for-groups:uh-grouping:destination-features:";
+        FindAttributesResults emptyResults = new FindAttributesResults(null);
+        emptyResults.setResults(List.of());
+
+        for (String featureStem : List.of(
+                featureBase + destinationKey,
+                featureBase + "all-destinations")) {
+            doReturn(emptyResults)
+                    .when(grouperService)
+                    .findAttributesResults(ADMIN, featureStem + ":checkboxes", featureStem);
+        }
+    }
+
     @Test
     public void construction() {
         assertNotNull(groupingAttributeService);
@@ -190,7 +233,7 @@ class GroupingAttributeServiceTest {
         String longDescription = "a".repeat(1001);
         assertThrows(
                 InvalidDescriptionException.class,
-                () -> groupingAttributeService.updateDescription(groupPath, ADMIN, longDescription));;
+                () -> groupingAttributeService.updateDescription(groupPath, ADMIN, longDescription));
     }
 
     @Test
@@ -305,6 +348,7 @@ class GroupingAttributeServiceTest {
         String feature = "destination-feature";
 
         doReturn(true).when(memberService).isCurrentUserAdmin();
+        configureFeatureMetadata(destination, feature, "{}");
 
         GroupAttribute destinationAttribute = mock(GroupAttribute.class);
         doReturn("group").when(destinationAttribute).getAssignType();
@@ -356,6 +400,7 @@ class GroupingAttributeServiceTest {
         String groupAttribute = "group-level-attribute";
 
         doReturn(true).when(memberService).isCurrentUserAdmin();
+        configureFeatureMetadata(destination, feature, "{}");
 
         GroupAttribute destinationAttribute = mock(GroupAttribute.class);
         doReturn("group").when(destinationAttribute).getAssignType();
@@ -384,8 +429,18 @@ class GroupingAttributeServiceTest {
         doReturn(destinationAssignmentId).when(nonFeatureAssignment).getOwnerAttributeAssignId();
         doReturn(groupAttribute).when(nonFeatureAssignment).getAttributeName();
 
+        String unrelatedChildAttribute = "unrelated-child-attribute";
+        GroupAttribute nonFeatureChildAssignment = mock(GroupAttribute.class);
+        doReturn("group_asgn").when(nonFeatureChildAssignment).getAssignType();
+        doReturn(destinationAssignmentId).when(nonFeatureChildAssignment).getOwnerAttributeAssignId();
+        doReturn(unrelatedChildAttribute).when(nonFeatureChildAssignment).getAttributeName();
+
         GroupAttributeResults featureAssignments = mock(GroupAttributeResults.class);
-        doReturn(List.of(validFeature, featureOwnedByAnotherAssignment, nonFeatureAssignment))
+        doReturn(List.of(
+                        validFeature,
+                        featureOwnedByAnotherAssignment,
+                        nonFeatureAssignment,
+                        nonFeatureChildAssignment))
                 .when(featureAssignments).getGroupAttributes();
         doReturn(featureAssignments)
                 .when(grouperService)
@@ -418,6 +473,131 @@ class GroupingAttributeServiceTest {
                 .assignAttributesToAssignmentResults(
                         ADMIN, "group_asgn", "remove_attr",
                         destinationAssignmentId, groupAttribute, true);
+        Mockito.verify(grouperService, Mockito.never())
+                .assignAttributesToAssignmentResults(
+                        ADMIN, "group_asgn", "remove_attr",
+                        destinationAssignmentId, unrelatedChildAttribute, true);
+    }
+    /** Verifies destination cleanup can be retried after a later feature removal fails. */
+    @Test
+    public void updateGroupingSyncDestCanRetryAfterPartialFeatureRemoval() {
+        String destination = "uh-settings:attributes:for-groups:uh-grouping:destinations:listserv";
+        String destinationAssignmentId = "destination-assignment-id";
+        String featureStem =
+                "uh-settings:attributes:for-groups:uh-grouping:destination-features:listserv";
+        String firstFeature = featureStem + ":first";
+        String secondFeature = featureStem + ":second";
+        String globalFeatureStem =
+                "uh-settings:attributes:for-groups:uh-grouping:destination-features:all-destinations";
+
+        doReturn(true).when(memberService).isCurrentUserAdmin();
+
+        WsAttributeDefName firstDefinition = new WsAttributeDefName();
+        firstDefinition.setName(firstFeature);
+        firstDefinition.setDescription("{}");
+
+        WsAttributeDefName secondDefinition = new WsAttributeDefName();
+        secondDefinition.setName(secondFeature);
+        secondDefinition.setDescription("{}");
+
+        FindAttributesResults destinationMetadata = new FindAttributesResults(null);
+        destinationMetadata.setResults(List.of(
+                new AttributesResult(firstDefinition),
+                new AttributesResult(secondDefinition)));
+
+        FindAttributesResults globalMetadata = new FindAttributesResults(null);
+        globalMetadata.setResults(List.of());
+
+        doReturn(destinationMetadata)
+                .when(grouperService)
+                .findAttributesResults(ADMIN, featureStem + ":checkboxes", featureStem);
+        doReturn(globalMetadata)
+                .when(grouperService)
+                .findAttributesResults(
+                        ADMIN, globalFeatureStem + ":checkboxes", globalFeatureStem);
+
+        GroupAttribute destinationAttribute = mock(GroupAttribute.class);
+        doReturn("group").when(destinationAttribute).getAssignType();
+        doReturn(destination).when(destinationAttribute).getAttributeName();
+        doReturn(destinationAssignmentId).when(destinationAttribute).getAttributeAssignId();
+
+        GroupAttributeResults destinationAssignments = mock(GroupAttributeResults.class);
+        doReturn(List.of(destinationAttribute)).when(destinationAssignments).getGroupAttributes();
+        doReturn(destinationAssignments)
+                .when(grouperService)
+                .groupAttributeResults(ADMIN, List.of(destination), groupPath);
+
+        GroupAttribute firstAssignment = mock(GroupAttribute.class);
+        doReturn("group_asgn").when(firstAssignment).getAssignType();
+        doReturn(destinationAssignmentId).when(firstAssignment).getOwnerAttributeAssignId();
+        doReturn(firstFeature).when(firstAssignment).getAttributeName();
+
+        GroupAttribute secondAssignment = mock(GroupAttribute.class);
+        doReturn("group_asgn").when(secondAssignment).getAssignType();
+        doReturn(destinationAssignmentId).when(secondAssignment).getOwnerAttributeAssignId();
+        doReturn(secondFeature).when(secondAssignment).getAttributeName();
+
+        GroupAttributeResults bothAssignments = mock(GroupAttributeResults.class);
+        doReturn(List.of(firstAssignment, secondAssignment))
+                .when(bothAssignments).getGroupAttributes();
+
+        GroupAttributeResults remainingAssignment = mock(GroupAttributeResults.class);
+        doReturn(List.of(secondAssignment)).when(remainingAssignment).getGroupAttributes();
+
+        doReturn(bothAssignments, remainingAssignment)
+                .when(grouperService)
+                .groupAttributeResultsForAssignment(ADMIN, destinationAssignmentId);
+
+        AssignAttributesResults success =
+                groupingsTestConfiguration.assignAttributesResultsChangedTrueTestData();
+        AssignAttributesResults failure = mock(AssignAttributesResults.class);
+        doReturn("FAILURE").when(failure).getResultCode();
+
+        doReturn(success)
+                .when(grouperService)
+                .assignAttributesToAssignmentResults(
+                        ADMIN, "group_asgn", "remove_attr",
+                        destinationAssignmentId, firstFeature, true);
+        doReturn(failure, success)
+                .when(grouperService)
+                .assignAttributesToAssignmentResults(
+                        ADMIN, "group_asgn", "remove_attr",
+                        destinationAssignmentId, secondFeature, true);
+        doReturn(success)
+                .when(grouperService)
+                .assignAttributesResults(
+                        ADMIN, "group", "remove_attr", groupPath, destination, true);
+
+        GrouperException exception = assertThrows(
+                GrouperException.class,
+                () -> groupingAttributeService.updateGroupingSyncDest(
+                        groupPath, ADMIN, destination, false));
+
+        assertTrue(exception.getMessage().contains("Earlier feature removals may have succeeded"));
+
+        Mockito.verify(grouperService, Mockito.never())
+                .assignAttributesResults(
+                        ADMIN, "group", "remove_attr", groupPath, destination, true);
+
+        groupingAttributeService.updateGroupingSyncDest(
+                groupPath, ADMIN, destination, false);
+
+        InOrder inOrder = Mockito.inOrder(grouperService);
+        inOrder.verify(grouperService)
+                .assignAttributesToAssignmentResults(
+                        ADMIN, "group_asgn", "remove_attr",
+                        destinationAssignmentId, firstFeature, true);
+        inOrder.verify(grouperService)
+                .assignAttributesToAssignmentResults(
+                        ADMIN, "group_asgn", "remove_attr",
+                        destinationAssignmentId, secondFeature, true);
+        inOrder.verify(grouperService)
+                .assignAttributesToAssignmentResults(
+                        ADMIN, "group_asgn", "remove_attr",
+                        destinationAssignmentId, secondFeature, true);
+        inOrder.verify(grouperService)
+                .assignAttributesResults(
+                        ADMIN, "group", "remove_attr", groupPath, destination, true);
     }
 
     /** Verifies destination features are removed before the destination itself is disabled. */
@@ -428,6 +608,7 @@ class GroupingAttributeServiceTest {
         String destinationAssignmentId = "destination-assignment-id";
 
         doReturn(true).when(memberService).isCurrentUserAdmin();
+        configureFeatureMetadata(destination, feature, "{}");
 
         GroupAttribute destinationAttribute = mock(GroupAttribute.class);
         doReturn("group").when(destinationAttribute).getAssignType();
@@ -487,6 +668,7 @@ class GroupingAttributeServiceTest {
         String destinationAssignmentId = "destination-assignment-id";
 
         doReturn(true).when(memberService).isCurrentUserAdmin();
+        configureFeatureMetadata(destination, feature, "{\"protected\":false}");
 
         GroupAttribute destinationAssignment = mock(GroupAttribute.class);
         doReturn("group").when(destinationAssignment).getAssignType();
@@ -525,6 +707,7 @@ class GroupingAttributeServiceTest {
         String destinationAssignmentId = "destination-assignment-id";
 
         doReturn(true).when(memberService).isCurrentUserAdmin();
+        configureFeatureMetadata(destination, feature, "{\"protected\":false}");
 
         GroupAttribute destinationAssignment = mock(GroupAttribute.class);
         doReturn("group").when(destinationAssignment).getAssignType();
@@ -607,6 +790,7 @@ class GroupingAttributeServiceTest {
         String destinationAssignmentId = "destination-assignment-id";
 
         doReturn(true).when(memberService).isCurrentUserAdmin();
+        configureFeatureMetadata(destination, feature, "{\"protected\":false}");
 
         GroupAttributeResults noDestinationAssignment = mock(GroupAttributeResults.class);
         doReturn(List.of()).when(noDestinationAssignment).getGroupAttributes();
@@ -656,6 +840,7 @@ class GroupingAttributeServiceTest {
         String feature = "uh-settings:attributes:for-groups:uh-grouping:destination-features:listserv:enable";
 
         doReturn(true).when(memberService).isCurrentUserAdmin();
+        configureFeatureMetadata(destination, feature, "{\"protected\":false}");
 
         GroupAttributeResults noDestinationAssignment = mock(GroupAttributeResults.class);
         doReturn(List.of()).when(noDestinationAssignment).getGroupAttributes();
@@ -689,6 +874,7 @@ class GroupingAttributeServiceTest {
         String feature = "uh-settings:attributes:for-groups:uh-grouping:destination-features:listserv:enable";
 
         doReturn(true).when(memberService).isCurrentUserAdmin();
+        configureFeatureMetadata(destination, feature, "{\"protected\":false}");
 
         GroupAttributeResults noDestinationAssignment = mock(GroupAttributeResults.class);
         doReturn(List.of()).when(noDestinationAssignment).getGroupAttributes();
@@ -839,20 +1025,69 @@ class GroupingAttributeServiceTest {
         assertEquals(removalResult.getResultCode(), result.getResultCode());
     }
 
+    /** Verifies enabling an unconfigured feature is rejected before any Grouper mutation. */
+    @Test
+    public void updateGroupingSyncFeatureRejectsEnablingAnUnconfiguredFeature() {
+        String destination =
+                "uh-settings:attributes:for-groups:uh-grouping:destinations:listserv";
+        String featureStem =
+                "uh-settings:attributes:for-groups:uh-grouping:destination-features:listserv";
+        String feature = featureStem + ":not-configured";
+
+        doReturn(true).when(memberService).isCurrentUserAdmin();
+        configureNoFeatureMetadata(destination);
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> groupingAttributeService.updateGroupingSyncFeature(
+                        groupPath, ADMIN, destination, feature, true));
+
+        Mockito.verify(grouperService, Mockito.never())
+                .assignAttributesToAssignmentResults(
+                        eq(ADMIN), eq("group_asgn"), eq("assign_attr"),
+                        Mockito.anyString(), eq(feature), eq(true));
+        Mockito.verify(grouperService, Mockito.never())
+                .assignAttributesResults(
+                        ADMIN, "group", "assign_attr", groupPath, destination, true);
+    }
+
+    /** Verifies a feature configured for another destination cannot be enabled here. */
+    @Test
+    public void updateGroupingSyncFeatureRejectsFeatureFromAnotherDestination() {
+        String destination =
+                "uh-settings:attributes:for-groups:uh-grouping:destinations:google-group";
+        String configuredDestination =
+                "uh-settings:attributes:for-groups:uh-grouping:destinations:listserv";
+        String feature =
+                "uh-settings:attributes:for-groups:uh-grouping:destination-features:listserv:enable";
+
+        doReturn(true).when(memberService).isCurrentUserAdmin();
+        configureNoFeatureMetadata(destination);
+        configureFeatureMetadata(configuredDestination, feature, "{\"protected\":false}");
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> groupingAttributeService.updateGroupingSyncFeature(
+                        groupPath, ADMIN, destination, feature, true));
+
+        Mockito.verify(grouperService, Mockito.never())
+                .assignAttributesToAssignmentResults(
+                        eq(ADMIN), eq("group_asgn"), eq("assign_attr"),
+                        Mockito.anyString(), eq(feature), eq(true));
+        Mockito.verify(grouperService, Mockito.never())
+                .assignAttributesResults(
+                        ADMIN, "group", "assign_attr", groupPath, destination, true);
+    }
+
     /** Verifies disabling is rejected when feature metadata is missing. */
     @Test
     public void updateGroupingSyncFeatureRejectsDisablingWhenFeatureMetadataIsMissing() {
         String destination = "uh-settings:attributes:for-groups:uh-grouping:destinations:listserv";
-        String featureStem =
-                "uh-settings:attributes:for-groups:uh-grouping:destination-features:listserv";
-        String feature = featureStem + ":enable";
+        String feature =
+                "uh-settings:attributes:for-groups:uh-grouping:destination-features:listserv:enable";
 
         doReturn(true).when(memberService).isCurrentUserAdmin();
-
-        FindAttributesResults noFeatureMetadata = new FindAttributesResults(null);
-        doReturn(noFeatureMetadata)
-                .when(grouperService)
-                .findAttributesResults(ADMIN, featureStem + ":checkboxes", featureStem);
+        configureNoFeatureMetadata(destination);
 
         assertThrows(
                 AccessDeniedException.class,

@@ -1,6 +1,8 @@
 package edu.hawaii.its.api.service;
 
 import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import jakarta.annotation.PostConstruct;
@@ -226,6 +228,9 @@ public class GroupingAttributeService {
             return;
         }
 
+        Set<String> configuredFeatureNames = findConfiguredDestinationFeatureNames(
+                currentUser, destinationName);
+
         List<GroupAttribute> featureAssignments =
                 grouperService.groupAttributeResultsForAssignment(
                                 currentUser, destinationAssignmentId)
@@ -233,7 +238,8 @@ public class GroupingAttributeService {
 
         for (GroupAttribute featureAssignment : featureAssignments) {
             if (!"group_asgn".equals(featureAssignment.getAssignType())
-                    || !destinationAssignmentId.equals(featureAssignment.getOwnerAttributeAssignId())) {
+                    || !destinationAssignmentId.equals(featureAssignment.getOwnerAttributeAssignId())
+                    || !configuredFeatureNames.contains(featureAssignment.getAttributeName())) {
                 continue;
             }
 
@@ -249,9 +255,54 @@ public class GroupingAttributeService {
             if (!SUCCESS.equals(removalResult.getResultCode())) {
                 throw new GrouperException(
                         "Unable to remove destination feature: "
-                                + featureAssignment.getAttributeName());
+                                + featureAssignment.getAttributeName()
+                                + ". Earlier feature removals may have succeeded: retry disabling "
+                                + "the destination to remove any remaining configured features.");
             }
         }
+    }
+
+    /**
+     * Finds the configured feature attribute names for a destination and all destinations.
+     */
+    private Set<String> findConfiguredDestinationFeatureNames(
+            String currentUser,
+            String destinationName) {
+        if (destinationName == null || destinationName.isBlank()
+                || !destinationName.contains(":")) {
+            throw new GrouperException("Unable to identify sync destination features.");
+        }
+
+        String destinationKey = destinationName.substring(destinationName.lastIndexOf(':') + 1);
+        String featureBase = "uh-settings:attributes:for-groups:uh-grouping:destination-features:";
+        List<String> featureStems = List.of(
+                featureBase + destinationKey,
+                featureBase + "all-destinations");
+        Set<String> featureNames = new HashSet<>();
+
+        try {
+            for (String featureStem : featureStems) {
+                FindAttributesResults metadataResults = grouperService.findAttributesResults(
+                        currentUser,
+                        featureStem + ":checkboxes",
+                        featureStem);
+                if (metadataResults == null || metadataResults.getResults() == null) {
+                    throw new GrouperException("Unable to read configured sync destination features.");
+                }
+
+                metadataResults.getResults().stream()
+                        .filter(result -> result != null && result.getName() != null)
+                        .map(AttributesResult::getName)
+                        .forEach(featureNames::add);
+            }
+        } catch (RuntimeException e) {
+            if (e instanceof GrouperException) {
+                throw e;
+            }
+            throw new GrouperException("Unable to read configured sync destination features.");
+        }
+
+        return featureNames;
     }
     /**
      * Updates a Grouping's sync destination feature, then passes the Group object to GrouperFactoryService to be saved in Grouper.
@@ -342,8 +393,59 @@ public class GroupingAttributeService {
             String featureName,
             boolean requestedEnabled) {
         checkPrivileges(groupPath, currentUser);
+        ensureFeatureIsConfiguredForDestination(currentUser, destinationName, featureName);
         ensureFeatureCanBeDisabled(
                 groupPath, currentUser, destinationName, featureName, requestedEnabled);
+    }
+
+    /**
+     * Ensures the requested feature is configured for this destination or for all destinations.
+     */
+    private void ensureFeatureIsConfiguredForDestination(
+            String currentUser,
+            String destinationName,
+            String featureName) {
+        if (destinationName == null || destinationName.isBlank()
+                || featureName == null || featureName.isBlank()
+                || !destinationName.contains(":")) {
+            throw new AccessDeniedException("Feature is not configured for this destination.");
+        }
+
+        String destinationKey = destinationName.substring(destinationName.lastIndexOf(':') + 1);
+        String featureBase = "uh-settings:attributes:for-groups:uh-grouping:destination-features:";
+        List<String> featureStems = List.of(
+                featureBase + destinationKey,
+                featureBase + "all-destinations");
+
+        try {
+            for (String featureStem : featureStems) {
+                FindAttributesResults metadataResults = grouperService.findAttributesResults(
+                        currentUser,
+                        featureStem + ":checkboxes",
+                        featureStem);
+
+                if (metadataResults == null || metadataResults.getResults() == null) {
+                    continue;
+                }
+
+                boolean configured = metadataResults.getResults().stream()
+                        .filter(result -> result != null && featureName.equals(result.getName()))
+                        .anyMatch(result -> {
+                            GroupingSyncDestinationFeature metadata = JsonUtil.asObject(
+                                    result.getDescription(), GroupingSyncDestinationFeature.class);
+                            return metadata != null && !Boolean.TRUE.equals(metadata.getHidden());
+                        });
+
+                if (configured) {
+                    return;
+                }
+            }
+        } catch (RuntimeException e) {
+            throw new AccessDeniedException(
+                    "Feature metadata is unavailable; refusing to update the feature.", e);
+        }
+
+        throw new AccessDeniedException("Feature is not configured for this destination.");
     }
 
     /**
