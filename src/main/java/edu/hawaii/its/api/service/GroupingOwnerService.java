@@ -347,93 +347,78 @@ public class GroupingOwnerService {
             String currentUser,
             String destinationName,
             String groupName) {
-        List<GroupingSyncDestinationFeature> features = new ArrayList<>();
         String destinationKey = destinationName.substring(destinationName.lastIndexOf(':') + 1);
-        String featureStem = "uh-settings:attributes:for-groups:uh-grouping:destination-features:"
-                + destinationKey;
+        String featureBase = "uh-settings:attributes:for-groups:uh-grouping:destination-features:";
+        String destinationFeatureStem = featureBase + destinationKey;
+        String globalFeatureStem = featureBase + "all-destinations";
 
+        List<GroupingSyncDestinationFeature> features = new ArrayList<>();
+        features.addAll(findFeaturesForStem(
+                currentUser, destinationFeatureStem, groupName, "destination '" + destinationName + "'"));
+        features.addAll(findFeaturesForStem(
+                currentUser, globalFeatureStem, groupName, "global"));
+        return features;
+    }
+
+    private List<GroupingSyncDestinationFeature> findFeaturesForStem(
+            String currentUser,
+            String featureStem,
+            String groupName,
+            String scope) {
         try {
-            FindAttributesResults featureResults = grouperService.findAttributesResults(
+            FindAttributesResults results = grouperService.findAttributesResults(
                     currentUser,
                     featureStem + ":checkboxes",
                     featureStem);
 
-            for (AttributesResult result : featureResults.getResults()) {
-                try {
-                    GroupingSyncDestinationFeature feature =
-                            JsonUtil.asObject(result.getDescription(), GroupingSyncDestinationFeature.class);
-                    if (feature == null || Boolean.TRUE.equals(feature.getHidden())) {
-                        continue;
-                    }
-
-                    feature.setName(result.getName());
-                    feature.setDescription(replaceGroupingPlaceholders(feature.getDescription(), groupName));
-                    if (feature.getTooltip() != null) {
-                        feature.setTooltip(replaceGroupingPlaceholders(feature.getTooltip(), groupName));
-                    }
-                    if (feature.getProtectedTooltip() != null) {
-                        feature.setProtectedTooltip(
-                                replaceGroupingPlaceholders(feature.getProtectedTooltip(), groupName));
-                    }
-                    if (feature.getDisableWarning() != null) {
-                        feature.setDisableWarning(
-                                replaceGroupingPlaceholders(feature.getDisableWarning(), groupName));
-                    }
-                    features.add(feature);
-                } catch (Exception e) {
-                    log.error(String.format("findDestinationFeatures; skipping feature '%s': %s",
-                            result.getName(), e.getMessage()), e);
-                }
-            }
+            return results.getResults().stream()
+                    .filter(Objects::nonNull)
+                    .map(result -> parseDestinationFeature(result, groupName, scope))
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toList());
         } catch (Exception e) {
-            log.error(String.format("findDestinationFeatures; unable to read features for destination '%s': %s",
-                    destinationName, e.getMessage()), e);
+            log.error(String.format(
+                    "findDestinationFeatures; unable to read features for %s: %s",
+                    scope, e.getMessage()), e);
+            return new ArrayList<>();
         }
-        String globalFeatureStem =
-                "uh-settings:attributes:for-groups:uh-grouping:destination-features:all-destinations";
+    }
 
+    private GroupingSyncDestinationFeature parseDestinationFeature(
+            AttributesResult result,
+            String groupName,
+            String scope) {
         try {
-            FindAttributesResults globalFeatureResults = grouperService.findAttributesResults(
-                    currentUser,
-                    globalFeatureStem + ":checkboxes",
-                    globalFeatureStem);
+            GroupingSyncDestinationFeature feature =
+                    JsonUtil.asObject(
+                            result.getDescription(),
+                            GroupingSyncDestinationFeature.class);
 
-            for (AttributesResult result : globalFeatureResults.getResults()) {
-                try {
-                    GroupingSyncDestinationFeature feature =
-                            JsonUtil.asObject(result.getDescription(), GroupingSyncDestinationFeature.class);
-
-                    if (feature == null || Boolean.TRUE.equals(feature.getHidden())) {
-                        continue;
-                    }
-
-                    feature.setName(result.getName());
-                    feature.setDescription(replaceGroupingPlaceholders(feature.getDescription(), groupName));
-
-                    if (feature.getTooltip() != null) {
-                        feature.setTooltip(replaceGroupingPlaceholders(feature.getTooltip(), groupName));
-                    }
-                    if (feature.getProtectedTooltip() != null) {
-                        feature.setProtectedTooltip(
-                                replaceGroupingPlaceholders(feature.getProtectedTooltip(), groupName));
-                    }
-                    if (feature.getDisableWarning() != null) {
-                        feature.setDisableWarning(
-                                replaceGroupingPlaceholders(feature.getDisableWarning(), groupName));
-                    }
-
-                    features.add(feature);
-                } catch (Exception e) {
-                    log.error(String.format("findDestinationFeatures; skipping global feature '%s': %s",
-                            result.getName(), e.getMessage()), e);
-                }
+            if (feature == null || Boolean.TRUE.equals(feature.getHidden())) {
+                return null;
             }
-        } catch (Exception e) {
-            log.error(String.format("findDestinationFeatures; unable to read global features: %s",
-                    e.getMessage()), e);
-        }
 
-        return features;
+            feature.setName(result.getName());
+            feature.setDescription(replaceGroupingPlaceholders(feature.getDescription(), groupName));
+            if (feature.getTooltip() != null) {
+                feature.setTooltip(replaceGroupingPlaceholders(feature.getTooltip(), groupName));
+            }
+            if (feature.getProtectedTooltip() != null) {
+                feature.setProtectedTooltip(
+                        replaceGroupingPlaceholders(feature.getProtectedTooltip(), groupName));
+            }
+            if (feature.getDisableWarning() != null) {
+                feature.setDisableWarning(
+                        replaceGroupingPlaceholders(feature.getDisableWarning(), groupName));
+            }
+
+            return feature;
+        } catch (Exception e) {
+            log.error(String.format(
+                    "findDestinationFeatures; skipping %s feature '%s': %s",
+                    scope, result.getName(), e.getMessage()), e);
+            return null;
+        }
     }
     private void setFeatureAssignmentState(
             List<GroupingSyncDestination> destinations,

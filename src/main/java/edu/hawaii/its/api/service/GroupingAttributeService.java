@@ -295,11 +295,11 @@ public class GroupingAttributeService {
                         .map(AttributesResult::getName)
                         .forEach(featureNames::add);
             }
+        } catch (GrouperException e) {
+            throw e;
         } catch (RuntimeException e) {
-            if (e instanceof GrouperException) {
-                throw e;
-            }
-            throw new GrouperException("Unable to read configured sync destination features.");
+            throw new GrouperException(
+                    "Unable to read configured sync destination features.", e);
         }
 
         return featureNames;
