@@ -1,6 +1,7 @@
 package edu.hawaii.its.api.wrapper;
 
 import edu.internet2.middleware.grouperClient.api.GcGroupSave;
+import edu.internet2.middleware.grouperClient.ws.beans.WsGroupLookup;
 import edu.internet2.middleware.grouperClient.ws.beans.WsGroup;
 import edu.internet2.middleware.grouperClient.ws.beans.WsGroupSaveResults;
 import edu.internet2.middleware.grouperClient.ws.beans.WsGroupToSave;
@@ -31,8 +32,8 @@ public class GroupSaveCommand extends GrouperCommand<GroupSaveCommand> implement
         return this;
     }
 
-    public GroupSaveCommand setGroupingPath(String groupingPath) {
-        wsGroupToSave.setWsGroupLookup(groupLookup(groupingPath));
+    public GroupSaveCommand setGroupingPath(String groupingPath, String grouperUuid) {
+        wsGroupToSave.setWsGroupLookup(new WsGroupLookup(groupingPath, grouperUuid));
         return this;
     }
 

@@ -67,3 +67,24 @@ the **UH Groupings Design 2.x** document; where it and the code differ, the code
   well below this.
 - A person can have no name or username (e.g. an orphaned UH number with no LDAP entry, or staff who never needed a UH
   username). Keep and return such members by UH number; don't drop them for missing display attributes.
+- A connection can fail after Grouper has applied a mutation. Enable command retries only for repeat-safe operations
+  (reads, explicit member adds/removes and fixed-value updates). A group reset is unsafe to repeat because it can
+  erase members added between attempts. Retry transient transport failures (e.g. broken pipes, connection resets,
+  timeouts); definitive Grouper error replies end the command. `BatchExecutor` owns its own retry budget and calls
+  `ExecutorService.executeOnce` to avoid multiplying attempts. It can also resend a batch whose only failed members
+  have Grouper's `EXCEPTION` result. Successful batches stay applied when a later batch fails.
+- Grouper replaces the timestamp value by deleting and inserting a row. Concurrent writes can fail its optimistic
+  lock check (`StaleObjectStateException` / `OptimisticLockException`, returned as `INVALID_QUERY`). Timestamp writes
+  are serialized per group within an API instance and retry optimistic-lock conflicts with jitter across instances.
+  Old duplicate values or assignments are repaired by removing and reassigning the timestamp. A failed timestamp
+  update must not fail the original operation that already succeeded.
+
+## Connection failure handling
+
+- A broken pipe while calling Grouper and a broken pipe while writing to a disconnected servlet client need
+  different handling. `ClientDisconnectResolver` handles servlet disconnects with a warning and no email or second
+  response. A `GrouperException` belongs to the outbound failure path, even if its cause is a broken pipe.
+- Outbound Grouper failures that reach `ErrorControllerAdvice` return HTTP 503 (`BACKEND_UNAVAILABLE`) and are
+  reported in a 60-second digest per API instance. A job failure is recorded when it finishes, so polling that
+  same failed job must not count it again. Recovered retries only produce warnings. The digest includes a
+  size-limited representative API stack trace with exception types and frames.

@@ -99,7 +99,7 @@ public class GrouperApiServiceTest {
     @Test
     public void addMembersSendsAListThatFitsInOneBatchAsOneRequest() {
         AddMembersResults addMembersResults = addMembersResults(BATCHES.get(0));
-        given(exec.execute(any(AddMembersCommand.class))).willReturn(addMembersResults);
+        given(exec.executeOnce(any(AddMembersCommand.class))).willReturn(addMembersResults);
 
         try (MockedConstruction<AddMembersCommand> commands = mockCommands(AddMembersCommand.class)) {
             assertSame(addMembersResults, grouperApiService.addMembers(CURRENT_USER, GROUP_PATH, BATCHES.get(0)));
@@ -112,7 +112,7 @@ public class GrouperApiServiceTest {
     @Test
     public void addMembersLooksEachMemberUpInItsSubjectSourceAndReportsEachBatch() {
         Map<String, String> sourceIds = Map.of("00000001", PERSON_SOURCE, "00000004", "other-source");
-        given(exec.execute(any(AddMembersCommand.class))).willReturn(
+        given(exec.executeOnce(any(AddMembersCommand.class))).willReturn(
                 addMembersResults(BATCHES.get(0)), addMembersResults(BATCHES.get(1)), addMembersResults(BATCHES.get(2)));
         List<Integer> batchesDone = new ArrayList<>();
 
@@ -128,7 +128,7 @@ public class GrouperApiServiceTest {
 
     @Test
     public void addMembersSendsALongListInBatches() {
-        given(exec.execute(any(AddMembersCommand.class))).willReturn(
+        given(exec.executeOnce(any(AddMembersCommand.class))).willReturn(
                 addMembersResults(BATCHES.get(0)), addMembersResults(BATCHES.get(1)), addMembersResults(BATCHES.get(2)));
 
         try (MockedConstruction<AddMembersCommand> commands = mockCommands(AddMembersCommand.class)) {
@@ -141,7 +141,7 @@ public class GrouperApiServiceTest {
                 verify(command).assignGroupPath(GROUP_PATH);
                 verify(command).addUhIdentifiers(BATCHES.get(i), Map.of());
             }
-            verify(exec, times(BATCHES.size())).execute(any(AddMembersCommand.class));
+            verify(exec, times(BATCHES.size())).executeOnce(any(AddMembersCommand.class));
 
             assertEquals(GROUP_PATH, addMembersResults.getGroupPath());
             assertEquals("SUCCESS", addMembersResults.getResultCode());
@@ -152,7 +152,7 @@ public class GrouperApiServiceTest {
 
     @Test
     public void addMembersStopsAtAFailedBatch() {
-        given(exec.execute(any(AddMembersCommand.class)))
+        given(exec.executeOnce(any(AddMembersCommand.class)))
                 .willReturn(addMembersResults(BATCHES.get(0)))
                 .willThrow(new GrouperException("Grouper unavailable"));
 
@@ -162,7 +162,7 @@ public class GrouperApiServiceTest {
 
             // The batch after the failed one is never sent.
             assertEquals(2, commands.constructed().size());
-            verify(exec, times(2)).execute(any(AddMembersCommand.class));
+            verify(exec, times(2)).executeOnce(any(AddMembersCommand.class));
         }
     }
 
@@ -174,7 +174,7 @@ public class GrouperApiServiceTest {
 
     @Test
     public void removeMembersSendsALongListInBatches() {
-        given(exec.execute(any(RemoveMembersCommand.class))).willReturn(
+        given(exec.executeOnce(any(RemoveMembersCommand.class))).willReturn(
                 removeMembersResults(BATCHES.get(0)), removeMembersResults(BATCHES.get(1)),
                 removeMembersResults(BATCHES.get(2)));
 
@@ -189,7 +189,7 @@ public class GrouperApiServiceTest {
                 verify(command).assignGroupPath(GROUP_PATH);
                 verify(command).addUhIdentifiers(BATCHES.get(i), Map.of());
             }
-            verify(exec, times(BATCHES.size())).execute(any(RemoveMembersCommand.class));
+            verify(exec, times(BATCHES.size())).executeOnce(any(RemoveMembersCommand.class));
 
             assertEquals(GROUP_PATH, removeMembersResults.getGroupPath());
             assertEquals("SUCCESS", removeMembersResults.getResultCode());
@@ -207,7 +207,7 @@ public class GrouperApiServiceTest {
     @Test
     public void removeMembersLooksEachMemberUpInItsSubjectSourceAndReportsEachBatch() {
         Map<String, String> sourceIds = Map.of("00000002", PERSON_SOURCE);
-        given(exec.execute(any(RemoveMembersCommand.class))).willReturn(
+        given(exec.executeOnce(any(RemoveMembersCommand.class))).willReturn(
                 removeMembersResults(BATCHES.get(0)), removeMembersResults(BATCHES.get(1)),
                 removeMembersResults(BATCHES.get(2)));
         List<Integer> batchesDone = new ArrayList<>();
@@ -225,7 +225,7 @@ public class GrouperApiServiceTest {
     @Test
     public void getSubjectsSendsAListThatFitsInOneBatchAsOneRequest() {
         SubjectsResults subjectsResults = subjectsResults(BATCHES.get(0));
-        given(exec.execute(any(SubjectsCommand.class))).willReturn(subjectsResults);
+        given(exec.executeOnce(any(SubjectsCommand.class))).willReturn(subjectsResults);
 
         try (MockedConstruction<SubjectsCommand> commands = mockCommands(SubjectsCommand.class)) {
             assertSame(subjectsResults, grouperApiService.getSubjects(BATCHES.get(0)));
@@ -238,7 +238,7 @@ public class GrouperApiServiceTest {
 
     @Test
     public void getSubjectsLooksUpInTheGivenSubjectSourceAndReportsEachBatch() {
-        given(exec.execute(any(SubjectsCommand.class))).willReturn(
+        given(exec.executeOnce(any(SubjectsCommand.class))).willReturn(
                 subjectsResults(BATCHES.get(0)), subjectsResults(BATCHES.get(1)), subjectsResults(BATCHES.get(2)));
         List<Integer> batchesDone = new ArrayList<>();
 
@@ -254,7 +254,7 @@ public class GrouperApiServiceTest {
 
     @Test
     public void getSubjectsLooksUpALongListInBatches() {
-        given(exec.execute(any(SubjectsCommand.class))).willReturn(
+        given(exec.executeOnce(any(SubjectsCommand.class))).willReturn(
                 subjectsResults(BATCHES.get(0)), subjectsResults(BATCHES.get(1)), subjectsResults(BATCHES.get(2)));
 
         try (MockedConstruction<SubjectsCommand> commands = mockCommands(SubjectsCommand.class)) {
@@ -264,7 +264,7 @@ public class GrouperApiServiceTest {
             for (int i = 0; i < BATCHES.size(); i++) {
                 verify(commands.constructed().get(i)).addSubjects(BATCHES.get(i), null);
             }
-            verify(exec, times(BATCHES.size())).execute(any(SubjectsCommand.class));
+            verify(exec, times(BATCHES.size())).executeOnce(any(SubjectsCommand.class));
 
             assertTrue(subjectsResults.isSuccessful());
             assertEquals(UH_IDENTIFIERS,
@@ -302,7 +302,9 @@ public class GrouperApiServiceTest {
         wsGetMembersResults.setResults(new WsGetMembersResult[] { wsGetMembersResult });
         given(exec.execute(any(GetMembersCommand.class))).willReturn(new GetMembersResults(wsGetMembersResults));
 
-        try (MockedConstruction<GetMembersCommand> commands = mockCommands(GetMembersCommand.class)) {
+        try (MockedConstruction<GetMembersCommand> commands = mockConstruction(GetMembersCommand.class,
+                withSettings().defaultAnswer(RETURNS_SELF),
+                (command, context) -> given(command.setRetryOnTransportFailure()).willReturn(command))) {
             GetMembersResult getMembersResult = grouperApiService.getImmediateMembers(CURRENT_USER, GROUP_PATH, false);
 
             assertEquals(1, commands.constructed().size());

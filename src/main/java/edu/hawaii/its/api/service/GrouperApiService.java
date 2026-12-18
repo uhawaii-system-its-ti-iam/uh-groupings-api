@@ -61,7 +61,8 @@ public class GrouperApiService implements GrouperService {
     public HasMembersResults hasMemberResults(String groupPath, String uhIdentifier) {
         HasMembersResults hasMembersResults = exec.execute(new HasMembersCommand()
                 .assignGroupPath(groupPath)
-                .addUhIdentifier(uhIdentifier));
+                .addUhIdentifier(uhIdentifier)
+                .setRetryOnTransportFailure());
         return hasMembersResults;
     }
 
@@ -72,7 +73,8 @@ public class GrouperApiService implements GrouperService {
         HasMembersResults hasMembersResults = exec.execute(new HasMembersCommand()
                 .owner(currentUser)
                 .assignGroupPath(groupPath)
-                .addUhIdentifiers(uhIdentifiers));
+                .addUhIdentifiers(uhIdentifiers)
+                .setRetryOnTransportFailure());
         return hasMembersResults;
     }
 
@@ -81,7 +83,7 @@ public class GrouperApiService implements GrouperService {
      */
     public GroupSaveResults groupSaveResults(String groupingPath, String description) {
         GroupSaveResults groupSaveResults = exec.execute(new GroupSaveCommand()
-                .setGroupingPath(groupingPath)
+                .setGroupingPath(groupingPath, findGroupsResults(groupingPath).getGroup().getGrouperUuid())
                 .setDescription(description));
         return groupSaveResults;
     }
@@ -91,14 +93,16 @@ public class GrouperApiService implements GrouperService {
      */
     public FindGroupsResults findGroupsResults(String groupPath) {
         FindGroupsResults findGroupsResults = exec.execute(new FindGroupsCommand()
-                .addPath(groupPath));
+                .addPath(groupPath)
+                .setRetryOnTransportFailure());
         return findGroupsResults;
     }
 
     public FindGroupsResults findGroupsResults(String currentUser, String groupPath) {
         FindGroupsResults findGroupsResults = exec.execute(new FindGroupsCommand()
                 .owner(currentUser)
-                .addPath(groupPath));
+                .addPath(groupPath)
+                .setRetryOnTransportFailure());
         return findGroupsResults;
     }
 
@@ -107,7 +111,8 @@ public class GrouperApiService implements GrouperService {
      */
     public FindGroupsResults findGroupsResults(List<String> groupPaths) {
         FindGroupsResults findGroupsResults = exec.execute(new FindGroupsCommand()
-                .addPaths(groupPaths));
+                .addPaths(groupPaths)
+                .setRetryOnTransportFailure());
         return findGroupsResults;
     }
 
@@ -116,7 +121,8 @@ public class GrouperApiService implements GrouperService {
      */
     public SubjectsResults getSubjects(String uhIdentifier) {
         SubjectsResults subjectsResults = exec.execute(new SubjectsCommand()
-                .addSubject(uhIdentifier));
+                .addSubject(uhIdentifier)
+                .setRetryOnTransportFailure());
         return subjectsResults;
     }
 
@@ -142,8 +148,9 @@ public class GrouperApiService implements GrouperService {
      */
     public SubjectsResults getSubjects(String groupingPath, String searchString) {
         SubjectsResults subjectsResults = exec.execute(new SubjectsCommand()
-                .assignGroupingPath(groupingPath)
-                .assignSearchString(searchString));
+                .assignGroupingPath(groupingPath, findGroupsResults(groupingPath).getGroup().getGrouperUuid())
+                .assignSearchString(searchString)
+                .setRetryOnTransportFailure());
         return subjectsResults;
     }
 
@@ -164,7 +171,8 @@ public class GrouperApiService implements GrouperService {
                 .owner(currentUser)
                 .addGroupPath(groupPath)
                 .assignMemberFilter(memberFilter)
-                .includeSubjectDetail(includeSubjectDetail));
+                .includeSubjectDetail(includeSubjectDetail)
+                .setRetryOnTransportFailure());
         List<GetMembersResult> result = getMembersResults.getMembersResults();
         if (result.isEmpty()) {
             return new GetMembersResult();
@@ -180,7 +188,8 @@ public class GrouperApiService implements GrouperService {
         GetMembersResults getMembersResults = exec.execute(new GetMembersCommand()
                 .owner(currentUser)
                 .addGroupPath(groupPath)
-                .assignMemberFilter(memberFilter));
+                .assignMemberFilter(memberFilter)
+                .setRetryOnTransportFailure());
         List<GetMembersResult> result = getMembersResults.getMembersResults();
         if (result.isEmpty()) {
             return new GetMembersResult();
@@ -193,7 +202,8 @@ public class GrouperApiService implements GrouperService {
      */
     public GroupAttributeResults groupAttributeResults(String attribute) {
         return exec.execute(new GroupAttributeCommand()
-                .addAttribute(attribute));
+                .addAttribute(attribute)
+                .setRetryOnTransportFailure());
     }
 
     /**
@@ -201,7 +211,8 @@ public class GrouperApiService implements GrouperService {
      */
     public GroupAttributeResults groupAttributeResults(List<String> attributes) {
         return exec.execute(new GroupAttributeCommand()
-                .addAttributes(attributes));
+                .addAttributes(attributes)
+                .setRetryOnTransportFailure());
     }
 
     /**
@@ -210,7 +221,8 @@ public class GrouperApiService implements GrouperService {
     public GroupAttributeResults groupAttributeResults(String attribute, String groupPath) {
         return exec.execute(new GroupAttributeCommand()
                 .addAttribute(attribute)
-                .addGroup(groupPath));
+                .addGroup(groupPath)
+                .setRetryOnTransportFailure());
     }
 
     /**
@@ -219,7 +231,8 @@ public class GrouperApiService implements GrouperService {
     public GroupAttributeResults groupAttributeResults(String attribute, List<String> groupPaths) {
         return exec.execute(new GroupAttributeCommand()
                 .addAttribute(attribute)
-                .addGroups(groupPaths));
+                .addGroups(groupPaths)
+                .setRetryOnTransportFailure());
     }
 
     /**
@@ -228,14 +241,16 @@ public class GrouperApiService implements GrouperService {
     public GroupAttributeResults groupAttributeResults(List<String> attributes, String groupPath) {
         return exec.execute(new GroupAttributeCommand()
                 .addAttributes(attributes)
-                .addGroup(groupPath));
+                .addGroup(groupPath)
+                .setRetryOnTransportFailure());
     }
 
     public GroupAttributeResults groupAttributeResults(String currentUser, List<String> attributes, String groupPath) {
         return exec.execute(new GroupAttributeCommand()
                 .owner(currentUser)
                 .addAttributes(attributes)
-                .addGroup(groupPath));
+                .addGroup(groupPath)
+                .setRetryOnTransportFailure());
     }
 
     /**
@@ -244,7 +259,8 @@ public class GrouperApiService implements GrouperService {
     public GroupAttributeResults groupAttributeResults(List<String> attributes, List<String> groupPaths) {
         return exec.execute(new GroupAttributeCommand()
                 .addAttributes(attributes)
-                .addGroups(groupPaths));
+                .addGroups(groupPaths)
+                .setRetryOnTransportFailure());
     }
 
     /**
@@ -253,14 +269,14 @@ public class GrouperApiService implements GrouperService {
     public GroupAttributeResults groupAttributeResult(String groupPath) {
         GroupAttributeCommand groupAttributeCommand = new GroupAttributeCommand()
                 .addGroup(groupPath);
-        return exec.execute(groupAttributeCommand);
+        return exec.execute(groupAttributeCommand.setRetryOnTransportFailure());
     }
 
     public GroupAttributeResults groupAttributeResult(String currentUser, String groupPath) {
         GroupAttributeCommand groupAttributeCommand = new GroupAttributeCommand()
                 .owner(currentUser)
                 .addGroup(groupPath);
-        return exec.execute(groupAttributeCommand);
+        return exec.execute(groupAttributeCommand.setRetryOnTransportFailure());
     }
 
     @Override
@@ -275,7 +291,8 @@ public class GrouperApiService implements GrouperService {
         return exec.execute(new GroupAttributeCommand()
                 .setAssignType(assignType)
                 .addAttribute(attributeName)
-                .addMembershipId(membershipId));
+                .addMembershipId(membershipId)
+                .setRetryOnTransportFailure());
     }
 
     /**
@@ -284,7 +301,8 @@ public class GrouperApiService implements GrouperService {
     public GetGroupsResults getGroupsResults(String uhIdentifier) {
         return exec.execute(new GetGroupsCommand()
                 .addUhIdentifier(uhIdentifier)
-                .query(""));
+                .query("")
+                .setRetryOnTransportFailure());
     }
 
     /**
@@ -295,7 +313,8 @@ public class GrouperApiService implements GrouperService {
     public GetGroupsResults getGroupsResults(String uhIdentifier, String query) {
         return exec.execute(new GetGroupsCommand()
                 .addUhIdentifier(uhIdentifier)
-                .query(query));
+                .query(query)
+                .setRetryOnTransportFailure());
     }
 
     /**
@@ -305,7 +324,8 @@ public class GrouperApiService implements GrouperService {
     public GetGroupsResults getGroupsOfGroups(List<String> groupPaths) {
         return exec.execute(new GetGroupsCommand()
                 .addGroupPaths(groupPaths)
-                .query(""));
+                .query("")
+                .setRetryOnTransportFailure());
     }
 
     /**
@@ -314,7 +334,8 @@ public class GrouperApiService implements GrouperService {
     public GetMembersResult getMembersResult(String currentUser, String groupPath) {
         GetMembersResults getMembersResults = exec.execute(new GetMembersCommand()
                 .owner(currentUser)
-                .addGroupPath(groupPath));
+                .addGroupPath(groupPath)
+                .setRetryOnTransportFailure());
         List<GetMembersResult> result = getMembersResults.getMembersResults();
         if (result.isEmpty()) {
             return new GetMembersResult();
@@ -327,7 +348,8 @@ public class GrouperApiService implements GrouperService {
      */
     public GetMembersResults getMembersResults(List<String> groupPaths) {
         GetMembersResults getMembersResults = exec.execute(new GetMembersCommand()
-                .addGroupPaths(groupPaths));
+                .addGroupPaths(groupPaths)
+                .setRetryOnTransportFailure());
         return getMembersResults;
     }
 
@@ -336,7 +358,8 @@ public class GrouperApiService implements GrouperService {
                 exec.execute(new GetMembershipsCommand()
                         .addGroup(groupPath)
                         .addSubject(uhIdentifier)
-                        .immediateOnly());
+                        .immediateOnly()
+                        .setRetryOnTransportFailure());
 
         WsMembership[] memberships = results.getWsMemberships();
 
@@ -355,7 +378,8 @@ public class GrouperApiService implements GrouperService {
     public FindAttributesResults findAttributesResults(String attributeTypeName, String searchScope) {
         return exec.execute(new FindAttributesCommand()
                 .assignAttributeName(attributeTypeName)
-                .assignSearchScope(searchScope));
+                .assignSearchScope(searchScope)
+                .setRetryOnTransportFailure());
     }
 
     /**
@@ -367,7 +391,8 @@ public class GrouperApiService implements GrouperService {
         return exec.execute(new FindAttributesCommand()
                 .owner(currentUser)
                 .assignAttributeName(attributeTypeName)
-                .assignSearchScope(searchScope));
+                .assignSearchScope(searchScope)
+                .setRetryOnTransportFailure());
     }
 
     /**
@@ -377,7 +402,8 @@ public class GrouperApiService implements GrouperService {
         return exec.execute(new AddMembersCommand()
                 .owner(currentUser)
                 .assignGroupPath(groupPath)
-                .addUhIdentifier(uhIdentifier)).getResults().get(0);
+                .addUhIdentifier(uhIdentifier)
+                .setRetryOnTransportFailure()).getResults().get(0);
     }
 
     /**
@@ -416,7 +442,8 @@ public class GrouperApiService implements GrouperService {
         return exec.execute(new AddMembersCommand()
                 .owner(currentUser)
                 .assignGroupPath(groupPath)
-                .addOwnerGroupings(ownerGroupings));
+                .addOwnerGroupings(ownerGroupings)
+                .setRetryOnTransportFailure());
     }
 
     /**
@@ -426,7 +453,8 @@ public class GrouperApiService implements GrouperService {
         return exec.execute(new RemoveMembersCommand()
                 .owner(currentUser)
                 .assignGroupPath(groupPath)
-                .addUhIdentifier(uhIdentifier)).getResults().get(0);
+                .addUhIdentifier(uhIdentifier)
+                .setRetryOnTransportFailure()).getResults().get(0);
     }
 
     /**
@@ -465,7 +493,8 @@ public class GrouperApiService implements GrouperService {
         return exec.execute(new RemoveMembersCommand()
                 .owner(currentUser)
                 .assignGroupPath(groupPath)
-                .addOwnerGroupings(ownerGroupings));
+                .addOwnerGroupings(ownerGroupings)
+                .setRetryOnTransportFailure());
     }
 
     /**
@@ -569,7 +598,8 @@ public class GrouperApiService implements GrouperService {
                 .setPageNumber(pageNumber)
                 .setPageSize(pageSize)
                 .setAscending(isAscending)
-                .sortBy(sortString));
+                .sortBy(sortString)
+                .setRetryOnTransportFailure());
         List<GetMembersResult> result = getMembersResults.getMembersResults();
         if (result.isEmpty()) {
             return new GetMembersResult();
@@ -588,6 +618,7 @@ public class GrouperApiService implements GrouperService {
                 .setPageNumber(pageNumber)
                 .setPageSize(pageSize)
                 .setAscending(isAscending)
-                .sortBy(sortString));
+                .sortBy(sortString)
+                .setRetryOnTransportFailure());
     }
 }

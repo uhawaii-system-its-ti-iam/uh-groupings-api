@@ -1,6 +1,5 @@
 package edu.hawaii.its.api.service;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -17,6 +16,7 @@ import java.util.function.IntConsumer;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 
+import edu.hawaii.its.api.exception.GrouperException;
 import edu.hawaii.its.api.wrapper.Command;
 import edu.hawaii.its.api.wrapper.Results;
 
@@ -234,22 +234,29 @@ public class BatchExecutor {
                     command.getClass().getSimpleName(), number, count, batch.size());
             long start = System.nanoTime();
             try {
-                T result = exec.execute(command);
+                T result = exec.executeOnce(command);
                 if (count > 1 || attempt > 1) {
                     logger.info(String.format("%s millis: %d;", text, (System.nanoTime() - start) / 1_000_000));
                 }
                 return result;
+            } catch (GrouperException e) {
+                waitBeforeRetry(text, attempt, e, e.causeType());
             } catch (RuntimeException e) {
-                if (attempt > retryDelaysMillis.size() || !isRetryable(e)) {
-                    logger.error(String.format("%s failed after %d attempt(s);", text, attempt));
-                    throw e;
-                }
-                long delay = retryDelaysMillis.get(attempt - 1);
-                logger.warn(String.format("%s attempt %d failed (%s); retrying in %d ms;", text, attempt,
-                        e.getCause() == null ? e : e.getCause(), delay));
-                pause(delay, e);
+                waitBeforeRetry(text, attempt, e, e.getClass().getSimpleName());
             }
         }
+    }
+
+    private void waitBeforeRetry(String context, int attempt, RuntimeException failure, String causeType) {
+        if (!isRetryable(failure)) {
+            throw failure;
+        }
+        if (attempt > retryDelaysMillis.size()) {
+            throw new GrouperException(context + " failed after " + attempt + " attempt(s)", failure);
+        }
+        long delay = retryDelaysMillis.get(attempt - 1);
+        logger.warn(String.format("%s attempt %d failed (%s); retrying in %d ms;", context, attempt, causeType, delay));
+        pause(delay, failure);
     }
 
     /**
@@ -267,11 +274,11 @@ public class BatchExecutor {
             }
         }
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof IOException || String.valueOf(cause.getMessage()).startsWith(NO_RESPONSE_MESSAGE)) {
+            if (String.valueOf(cause.getMessage()).startsWith(NO_RESPONSE_MESSAGE)) {
                 return true;
             }
         }
-        return false;
+        return ExecutorService.isTransientTransportFailure(failure);
     }
 
     private static boolean failedOnlyWithInternalErrors(Object response) {

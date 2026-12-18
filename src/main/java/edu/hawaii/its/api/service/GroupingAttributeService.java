@@ -110,6 +110,9 @@ public class GroupingAttributeService {
             return groupAttributes.getGroupAttributes().stream()
                     .anyMatch(groupAttribute -> groupAttribute.getAttributeName().equals(attributeName));
         } catch (GrouperException e) {
+            if (ExecutorService.isTransientTransportFailure(e)) {
+                throw e;
+            }
             logger.error("Failed to get group attribute results from GrouperClient for path: " + groupPath, e);
             return false;
         }

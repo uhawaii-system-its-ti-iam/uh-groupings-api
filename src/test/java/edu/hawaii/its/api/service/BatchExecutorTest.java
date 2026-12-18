@@ -282,14 +282,14 @@ public class BatchExecutorTest {
         GrouperException e = assertThrows(GrouperException.class, () -> batchExecutor(1, 0L, 0L).add(GROUP_PATH,
                 BATCHES.get(0), failingCommands(3, () -> failure), IdResults::merge, batchesDone::add));
 
-        assertSame(failure, e.getCause());
+        assertSame(failure, e.getCause().getCause());
         assertEquals(3, built.size());
         assertTrue(batchesDone.isEmpty());
     }
 
     @Test
     public void isRetryableOnlyForFailuresThatCanPass() {
-        assertTrue(BatchExecutor.isRetryable(new GrouperException("failed", new IOException())));
+        assertFalse(BatchExecutor.isRetryable(new GrouperException("failed", new IOException())));
         // How the Grouper client throws a socket timeout.
         assertTrue(BatchExecutor.isRetryable(new GrouperException("failed",
                 new RuntimeException("Problem in url", new SocketTimeoutException("Read timed out")))));

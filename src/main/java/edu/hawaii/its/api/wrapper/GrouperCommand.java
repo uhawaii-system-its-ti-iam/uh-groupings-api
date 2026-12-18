@@ -1,7 +1,6 @@
 package edu.hawaii.its.api.wrapper;
 
 import edu.internet2.middleware.grouperClient.ws.beans.WsAttributeAssignValue;
-import edu.internet2.middleware.grouperClient.ws.beans.WsGroupLookup;
 import edu.internet2.middleware.grouperClient.ws.beans.WsStemLookup;
 import edu.internet2.middleware.grouperClient.ws.beans.WsSubjectLookup;
 
@@ -10,14 +9,32 @@ public abstract class GrouperCommand<T> {
     protected static final String GROUP_SUBJECT_SOURCE_ID = "g:gsa";
 
     private boolean retry = false;
+    private boolean retryOnFailureResult = false;
 
     public boolean isRetry(){
         return this.retry;
     }
 
+    /**
+     * Enable retries for transient exceptions and unsuccessful results.
+     */
     public T setRetry(boolean retry) {
         this.retry = retry;
+        this.retryOnFailureResult = retry;
         return self();
+    }
+
+    /**
+     * Enable transport retries while returning Grouper results immediately.
+     */
+    public T setRetryOnTransportFailure() {
+        this.retry = true;
+        this.retryOnFailureResult = false;
+        return self();
+    }
+
+    public boolean isRetryOnFailureResult() {
+        return retryOnFailureResult;
     }
 
     protected abstract T self();
@@ -80,8 +97,4 @@ public abstract class GrouperCommand<T> {
         return new WsStemLookup(stemName, stemUuid);
     }
 
-    protected WsGroupLookup groupLookup(String groupPath) {
-        String grouperUuid = new FindGroupsCommand().addPath(groupPath).execute().getGroup().getGrouperUuid();
-        return new WsGroupLookup(groupPath, grouperUuid);
-    }
 }

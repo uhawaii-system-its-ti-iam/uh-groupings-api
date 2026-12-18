@@ -248,6 +248,9 @@ public class GroupingOwnerService {
 
             return new GroupingSyncDestinations(findAttributesResults, groupAttributeResults, syncDestinationList);
         } catch (Exception e) {
+            if (ExecutorService.isTransientTransportFailure(e)) {
+                throw e;
+            }
             log.error(String.format("groupingsSyncDestinations; currentUser: %s; groupingPath: %s; error: %s;",
                     currentUser, groupingPath, e.getMessage()), e);
             sendSyncDestinationErrorEmail(e);
@@ -291,6 +294,9 @@ public class GroupingOwnerService {
                                 groupAttributeResults, attributesResult.getName()));
                 syncDestinationList.add(groupingSyncDestination);
             } catch (Exception e) {
+                if (ExecutorService.isTransientTransportFailure(e)) {
+                    throw e;
+                }
                 log.error(String.format("createGroupingSyncDestinationList; skipping sync destination '%s': %s",
                         name, e.getMessage()), e);
                 syncDestinationErrors.add(e);

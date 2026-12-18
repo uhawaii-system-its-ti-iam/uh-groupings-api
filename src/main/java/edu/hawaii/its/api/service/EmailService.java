@@ -4,17 +4,26 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import edu.hawaii.its.api.exception.AccessDeniedException;
+import edu.hawaii.its.api.exception.GrouperException;
 import edu.hawaii.its.api.type.EmailResult;
 import edu.hawaii.its.api.type.Feedback;
 import edu.hawaii.its.api.type.RetireGroupingResult;
@@ -45,6 +54,11 @@ public class EmailService {
     private final JavaMailSender javaMailSender;
 
     private final SubjectService subjectService;
+
+    private static final Duration GROUPER_DIGEST_WINDOW = Duration.ofSeconds(60);
+    private static final int MAX_TRACE_LENGTH = 8000;
+    private static final int MAX_FRAMES_PER_CAUSE = 20;
+    private final Deque<GrouperDigest> grouperDigests = new ArrayDeque<>();
 
     public EmailService(JavaMailSender javaMailSender, SubjectService subjectService) {
         this.javaMailSender = javaMailSender;
@@ -269,6 +283,127 @@ public class EmailService {
         body.append("If you have any questions please contact the requestor, or the IAM team at ")
                 .append("<its-iam-help@lists.hawaii.edu>.");
         return body.toString();
+    }
+
+    public void reportGrouperFailure(String path, GrouperException failure) {
+        if (failure.markReported()) {
+            String summary = failure.getMessage() + " (" + failure.causeType() + ")";
+            logger.error("Grouper unavailable for " + path + " - " + summary);
+            if (isEnabled) {
+                queueGrouperFailure(new GrouperFailure(path, summary), failure);
+            }
+        }
+    }
+
+    private void queueGrouperFailure(GrouperFailure entry, GrouperException failure) {
+        synchronized (grouperDigests) {
+            Instant now = currentTime();
+            GrouperDigest digest = grouperDigests.peekLast();
+            if (digest == null || !now.isBefore(digest.endsAt)) {
+                digest = new GrouperDigest(now, failure.causeType(), representativeTrace(failure));
+                grouperDigests.addLast(digest);
+            }
+            digest.failures.merge(entry, 1L, Long::sum);
+            digest.total++;
+        }
+    }
+
+    @Scheduled(fixedDelay = 1000)
+    public void sendDueGrouperDigests() {
+        GrouperDigest digest;
+        while ((digest = pollDueGrouperDigest()) != null) {
+            if (isEnabled) {
+                sendGrouperDigest(digest);
+            }
+        }
+    }
+
+    private GrouperDigest pollDueGrouperDigest() {
+        synchronized (grouperDigests) {
+            GrouperDigest digest = grouperDigests.peekFirst();
+            if (digest != null && !currentTime().isBefore(digest.endsAt)) {
+                return grouperDigests.removeFirst();
+            }
+            return null;
+        }
+    }
+
+    private void sendGrouperDigest(GrouperDigest digest) {
+        String hostname = "Unknown Host";
+        try {
+            hostname = getLocalHost().getHostName();
+        } catch (UnknownHostException ex) {
+            logger.warn("Could not resolve API host name for Grouper failure digest");
+        }
+
+        StringBuilder body = new StringBuilder()
+                .append("Cause of Response: Grouper requests failed after the API's permitted attempts.\n")
+                .append("Exception Thrown: GrouperException (representative cause: ")
+                .append(digest.causeType).append(")\n")
+                .append("Host Name: ").append(hostname).append('\n')
+                .append("Time Window (UTC): ").append(digest.startsAt).append(" to ").append(digest.endsAt).append('\n')
+                .append("Total Failures: ").append(digest.total).append("\n\n");
+        digest.failures.forEach((entry, count) -> body
+                .append("Endpoint: ").append(entry.path()).append('\n')
+                .append("Failure: ").append(entry.summary()).append('\n')
+                .append("Occurrences: ").append(count).append("\n\n"));
+        body.append("Representative API Stack Trace:\n").append(digest.trace);
+
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setTo(recipient);
+        message.setFrom(from);
+        message.setSubject("(" + environment + ") UH Groupings API - Grouper unavailable");
+        message.setText(body.toString());
+        try {
+            javaMailSender.send(message);
+        } catch (MailException ex) {
+            logger.warn("Could not send Grouper failure digest (" + ex.getClass().getSimpleName() + ")");
+        }
+    }
+
+    // Exception messages from upstream libraries can include request data.
+    private static String representativeTrace(GrouperException failure) {
+        StringBuilder trace = new StringBuilder();
+        for (Throwable cause : ExceptionUtils.getThrowableList(failure)) {
+            if (!trace.isEmpty()) {
+                trace.append("Caused by: ");
+            }
+            trace.append(cause.getClass().getName()).append('\n');
+            StackTraceElement[] frames = cause.getStackTrace();
+            int framesToInclude = Math.min(frames.length, MAX_FRAMES_PER_CAUSE);
+            for (int index = 0; index < framesToInclude; index++) {
+                trace.append("    at ").append(frames[index]).append('\n');
+            }
+            if (framesToInclude < frames.length) {
+                trace.append("    ... ").append(frames.length - framesToInclude).append(" frames omitted\n");
+            }
+            if (trace.length() > MAX_TRACE_LENGTH) {
+                return trace.substring(0, MAX_TRACE_LENGTH) + "\n[Trace truncated]\n";
+            }
+        }
+        return trace.toString();
+    }
+
+    Instant currentTime() {
+        return Instant.now();
+    }
+
+    private record GrouperFailure(String path, String summary) {}
+
+    private static final class GrouperDigest {
+        private final Instant startsAt;
+        private final Instant endsAt;
+        private final String causeType;
+        private final String trace;
+        private final Map<GrouperFailure, Long> failures = new LinkedHashMap<>();
+        private long total;
+
+        private GrouperDigest(Instant startsAt, String causeType, String trace) {
+            this.startsAt = startsAt;
+            this.endsAt = startsAt.plus(GROUPER_DIGEST_WINDOW);
+            this.causeType = causeType;
+            this.trace = trace;
+        }
     }
 
     public void setEnabled(boolean enabled) {
