@@ -36,6 +36,10 @@ import edu.hawaii.its.api.wrapper.AddMembersResults;
 import edu.hawaii.its.api.wrapper.GetMembersCommand;
 import edu.hawaii.its.api.wrapper.GetMembersResult;
 import edu.hawaii.its.api.wrapper.GetMembersResults;
+import edu.hawaii.its.api.wrapper.GroupAttributeCommand;
+import edu.hawaii.its.api.wrapper.GroupAttributeResults;
+import edu.hawaii.its.api.wrapper.AssignAttributesCommand;
+import edu.hawaii.its.api.wrapper.AssignAttributesResults;
 import edu.hawaii.its.api.wrapper.MemberFilter;
 import edu.hawaii.its.api.wrapper.RemoveMemberResult;
 import edu.hawaii.its.api.wrapper.RemoveMembersCommand;
@@ -312,6 +316,58 @@ public class GrouperApiServiceTest {
             verify(command).assignMemberFilter(MemberFilter.IMMEDIATE);
             verify(command).includeSubjectDetail(false);
             assertEquals(UH_IDENTIFIERS, getMembersResult.getSubjects().stream().map(Subject::getUhUuid).toList());
+        }
+    }
+
+    /** Verifies a feature lookup is scoped to the acting user and its destination assignment. */
+    @Test
+    public void groupAttributeResultsForAssignmentUsesParentAssignmentAndFeature() {
+        GroupAttributeResults expected = mock(GroupAttributeResults.class);
+        given(exec.execute(any(GroupAttributeCommand.class))).willReturn(expected);
+
+        try (MockedConstruction<GroupAttributeCommand> commands = mockCommands(GroupAttributeCommand.class)) {
+            assertSame(expected, grouperApiService.groupAttributeResultsForAssignment(
+                    CURRENT_USER, "destination-assignment-id", "destination-feature"));
+
+            GroupAttributeCommand command = commands.constructed().get(0);
+            verify(command).owner(CURRENT_USER);
+            verify(command).setAssignType("group_asgn");
+            verify(command).addOwnerAttributeAssignId("destination-assignment-id");
+            verify(command).addAttribute("destination-feature");
+        }
+    }
+
+    /** Verifies the service can list all feature assignments owned by a destination assignment. */
+    @Test
+    public void groupAttributeResultsForAssignmentCanReadAllFeaturesOnParentAssignment() {
+        given(exec.execute(any(GroupAttributeCommand.class))).willReturn(mock(GroupAttributeResults.class));
+
+        try (MockedConstruction<GroupAttributeCommand> commands = mockCommands(GroupAttributeCommand.class)) {
+            grouperApiService.groupAttributeResultsForAssignment(CURRENT_USER, "destination-assignment-id");
+
+            GroupAttributeCommand command = commands.constructed().get(0);
+            verify(command).owner(CURRENT_USER);
+            verify(command).setAssignType("group_asgn");
+            verify(command).addOwnerAttributeAssignId("destination-assignment-id");
+        }
+    }
+
+    /** Verifies feature assignment uses the destination assignment ID, operation, and retry setting. */
+    @Test
+    public void assignAttributesToAssignmentUsesParentAssignmentAndRequestedOperation() {
+        given(exec.execute(any(AssignAttributesCommand.class))).willReturn(mock(AssignAttributesResults.class));
+
+        try (MockedConstruction<AssignAttributesCommand> commands = mockCommands(AssignAttributesCommand.class)) {
+            grouperApiService.assignAttributesToAssignmentResults(
+                    CURRENT_USER, "group_asgn", "assign_attr", "destination-assignment-id", "destination-feature", true);
+
+            AssignAttributesCommand command = commands.constructed().get(0);
+            verify(command).owner(CURRENT_USER);
+            verify(command).setAssignType("group_asgn");
+            verify(command).setAssignOperation("assign_attr");
+            verify(command).addOwnerAttributeAssignId("destination-assignment-id");
+            verify(command).addAttribute("destination-feature");
+            verify(command).setRetry(true);
         }
     }
 

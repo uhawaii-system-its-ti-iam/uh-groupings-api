@@ -4,6 +4,7 @@ import java.util.List;
 
 import edu.internet2.middleware.grouperClient.api.GcAssignAttributes;
 import edu.internet2.middleware.grouperClient.ws.beans.WsAssignAttributesResults;
+import edu.internet2.middleware.grouperClient.ws.beans.WsAttributeAssignLookup;
 
 /**
  * A wrapper for GcAssignAttributes. AssignAttributesCommand on execute will update Grouping attributes. The way in which
@@ -40,6 +41,15 @@ public class AssignAttributesCommand extends GrouperCommand<AssignAttributesComm
 
     public AssignAttributesCommand addGroupPath(String groupPath) {
         this.gcAssignAttributes.addOwnerGroupName(groupPath);
+        return this;
+    }
+    /**
+    * Sets the destination assignment that owns an attribute assignment.
+    */
+    public AssignAttributesCommand addOwnerAttributeAssignId(String attributeAssignId) {
+        WsAttributeAssignLookup lookup = new WsAttributeAssignLookup();
+        lookup.setUuid(attributeAssignId);
+        this.gcAssignAttributes.addOwnerAttributeAssignLookup(lookup);
         return this;
     }
 

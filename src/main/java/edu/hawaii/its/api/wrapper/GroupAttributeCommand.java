@@ -54,6 +54,11 @@ public class GroupAttributeCommand extends GrouperCommand<GroupAttributeCommand>
         return this;
     }
 
+    public GroupAttributeCommand addOwnerAttributeAssignId(String parentAssignmentId) {
+        gcGetAttributeAssignments.addAssignAssignOwnerAttributeAssignId(parentAssignmentId);
+        return this;
+    }
+
     public GroupAttributeCommand setAssignType(String assignType) {
         gcGetAttributeAssignments.assignAttributeAssignType(assignType);
         return this;

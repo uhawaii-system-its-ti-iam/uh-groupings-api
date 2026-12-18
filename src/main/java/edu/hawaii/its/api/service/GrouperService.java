@@ -67,6 +67,10 @@ public interface GrouperService {
 
     GroupAttributeResults groupAttributeResult(String currentUser, String groupPath);
 
+    GroupAttributeResults groupAttributeResultsForAssignment(String currentUser, String parentAssignmentId, String featureName);
+
+    GroupAttributeResults groupAttributeResultsForAssignment(String currentUser, String parentAssignmentIds);
+
     GetGroupsResults getGroupsResults(String uhIdentifier);
 
     GetGroupsResults getGroupsResults(String uhIdentifier, String query);
@@ -104,6 +108,8 @@ public interface GrouperService {
     AssignAttributesResults assignAttributesResults(String currentUser, String assignType, String assignOperation, String groupPath, String attributeName);
 
     AssignAttributesResults assignAttributesResults(String currentUser, String assignType, String assignOperation, String groupPath, String attributeName, boolean retry);
+
+    AssignAttributesResults assignAttributesToAssignmentResults(String currentUser, String assignType, String assignOperation, String ownerAttributeAssignId, String attributeName, boolean retry);
 
     AssignAttributesResults assignMembershipAttributesResults(String assignType, String assignOperation, String groupPath, String uhIdentifier, String attributeName);
 

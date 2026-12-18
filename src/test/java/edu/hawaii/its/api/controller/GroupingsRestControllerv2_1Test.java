@@ -940,6 +940,35 @@ public class GroupingsRestControllerv2_1Test {
                 .updateGroupingSyncDest(GROUPING, TEST_USER, RELEASED_GROUPING, false);
     }
 
+    /**
+     * Verifies the feature update route forwards the path values, status, and authenticated user to the service,
+     * and returns the service result in the response body.
+     */
+    @Test
+    @WithMockUhOwner
+    public void updateSyncDestinationFeatureTest() throws Exception {
+        String featureId =
+                "uh-settings:attributes:for-groups:uh-grouping:destination-features:listserv:enable";
+
+        GroupingUpdatedAttributeResult expectedResult = mock(GroupingUpdatedAttributeResult.class);
+        given(expectedResult.getName()).willReturn(featureId);
+        given(expectedResult.getResultCode()).willReturn("SUCCESS");
+
+        given(groupingAttributeService.updateGroupingSyncFeature(
+                GROUPING, TEST_USER, LISTSERV, featureId, true))
+                .willReturn(expectedResult);
+
+        mockMvc.perform(put(API_BASE + "/groupings/" + GROUPING
+                        + "/sync-destination/" + LISTSERV
+                        + "/feature/" + featureId + "/true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value(featureId))
+                .andExpect(jsonPath("$.resultCode").value("SUCCESS"));
+
+        verify(groupingAttributeService, times(1))
+                .updateGroupingSyncFeature(GROUPING, TEST_USER, LISTSERV, featureId, true);
+    }
+
     @Test
     @WithMockUhOwner
     public void updateOptAttributeTest() throws Exception {

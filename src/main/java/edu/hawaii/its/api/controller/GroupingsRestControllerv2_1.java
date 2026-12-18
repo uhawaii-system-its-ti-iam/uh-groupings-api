@@ -40,6 +40,7 @@ import edu.hawaii.its.api.groupings.GroupingSyncDestinations;
 import edu.hawaii.its.api.groupings.GroupingUpdateDescriptionResult;
 import edu.hawaii.its.api.groupings.GroupingUpdateOptAttributeResult;
 import edu.hawaii.its.api.groupings.GroupingUpdateSyncDestResult;
+import edu.hawaii.its.api.groupings.GroupingUpdatedAttributeResult;
 import edu.hawaii.its.api.groupings.ManageSubjectResults;
 import edu.hawaii.its.api.groupings.MemberAttributeResults;
 import edu.hawaii.its.api.groupings.MembershipResults;
@@ -681,6 +682,21 @@ public class GroupingsRestControllerv2_1 {
         return ResponseEntity
                 .ok()
                 .body(groupingAttributeService.updateGroupingSyncDest(path, currentUser, id, status));
+    }
+
+    /**
+     * Update a sync destination feature.
+     */
+    @PutMapping(value = "/groupings/{path:[\\w-:.]+}/sync-destination/{destinationId:[\\w-:.]+}/feature/{featureId:[\\w-:.]+}/{status}")
+    public ResponseEntity<GroupingUpdatedAttributeResult> updateSyncDestinationFeature(
+            @PathVariable String path,
+            @PathVariable String destinationId,
+            @PathVariable String featureId,
+            @PathVariable boolean status) {
+        logger.info("Entered REST updateSyncDestinationFeature");
+        String currentUser = SecurityContextHolder.getContext().getAuthentication().getName();
+        return ResponseEntity.ok().body(groupingAttributeService.updateGroupingSyncFeature(
+                path, currentUser, destinationId, featureId, status));
     }
 
     /**

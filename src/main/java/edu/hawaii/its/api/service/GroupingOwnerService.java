@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -23,6 +24,7 @@ import edu.hawaii.its.api.groupings.GroupingGroupsMembers;
 import edu.hawaii.its.api.groupings.GroupingMembers;
 import edu.hawaii.its.api.groupings.GroupingOptAttributes;
 import edu.hawaii.its.api.groupings.GroupingSyncDestination;
+import edu.hawaii.its.api.groupings.GroupingSyncDestinationFeature;
 import edu.hawaii.its.api.groupings.GroupingSyncDestinations;
 import edu.hawaii.its.api.type.GroupType;
 import edu.hawaii.its.api.type.SortBy;
@@ -34,6 +36,7 @@ import edu.hawaii.its.api.wrapper.GetMembersResult;
 import edu.hawaii.its.api.wrapper.GetMembersResults;
 import edu.hawaii.its.api.wrapper.Group;
 import edu.hawaii.its.api.wrapper.GroupAttributeResults;
+import edu.hawaii.its.api.wrapper.GroupAttribute;
 import edu.hawaii.its.api.wrapper.HasMemberResult;
 import edu.hawaii.its.api.wrapper.HasMembersResults;
 import edu.hawaii.its.api.wrapper.SubjectsResults;
@@ -244,7 +247,10 @@ public class GroupingOwnerService {
                     groupingPath);
 
             List<GroupingSyncDestination> syncDestinationList =
-                    createGroupingSyncDestinationList(findAttributesResults, groupAttributeResults, groupingPath);
+                    createGroupingSyncDestinationList(
+                            findAttributesResults, groupAttributeResults, groupingPath, currentUser);
+
+            setFeatureAssignmentState(syncDestinationList, groupAttributeResults, currentUser);
 
             return new GroupingSyncDestinations(findAttributesResults, groupAttributeResults, syncDestinationList);
         } catch (Exception e) {
@@ -267,6 +273,15 @@ public class GroupingOwnerService {
             FindAttributesResults findAttributesResults,
             GroupAttributeResults groupAttributeResults,
             String groupingPath) {
+        return createGroupingSyncDestinationList(
+                findAttributesResults, groupAttributeResults, groupingPath, null);
+    }
+
+    private List<GroupingSyncDestination> createGroupingSyncDestinationList(
+            FindAttributesResults findAttributesResults,
+            GroupAttributeResults groupAttributeResults,
+            String groupingPath,
+            String currentUser) {
         List<AttributesResult> attributesResults = findAttributesResults.getResults();
         List<GroupingSyncDestination> syncDestinationList = new ArrayList<>();
         List<Exception> syncDestinationErrors = new ArrayList<>();
@@ -280,6 +295,10 @@ public class GroupingOwnerService {
                 GroupingSyncDestination groupingSyncDestination =
                         createGroupingSyncDestination(attributesResult);
                 groupingSyncDestination.setName(name);
+                if (currentUser != null) {
+                    groupingSyncDestination.setFeatures(
+                            findDestinationFeatures(currentUser, name, groupName));
+                }
                 String resolvedDescription =
                         processGroupingSyncDestination(groupingSyncDestination, groupName);
                 if (shouldSkipGroupingSyncDestination(
@@ -319,6 +338,125 @@ public class GroupingOwnerService {
         }
         syncDestinationList.sort(Comparator.comparing(GroupingSyncDestination::getDescription));
         return syncDestinationList;
+    }
+
+    /**
+     * Read visible feature metadata configured for a sync destination.
+     */
+    private List<GroupingSyncDestinationFeature> findDestinationFeatures(
+            String currentUser,
+            String destinationName,
+            String groupName) {
+        String destinationKey = destinationName.substring(destinationName.lastIndexOf(':') + 1);
+        String featureBase = "uh-settings:attributes:for-groups:uh-grouping:destination-features:";
+        String destinationFeatureStem = featureBase + destinationKey;
+        String globalFeatureStem = featureBase + "all-destinations";
+
+        List<GroupingSyncDestinationFeature> features = new ArrayList<>();
+        features.addAll(findFeaturesForStem(
+                currentUser, destinationFeatureStem, groupName, "destination '" + destinationName + "'"));
+        features.addAll(findFeaturesForStem(
+                currentUser, globalFeatureStem, groupName, "global"));
+        return features;
+    }
+
+    private List<GroupingSyncDestinationFeature> findFeaturesForStem(
+            String currentUser,
+            String featureStem,
+            String groupName,
+            String scope) {
+        try {
+            FindAttributesResults results = grouperService.findAttributesResults(
+                    currentUser,
+                    featureStem + ":checkboxes",
+                    featureStem);
+
+            return results.getResults().stream()
+                    .filter(Objects::nonNull)
+                    .map(result -> parseDestinationFeature(result, groupName, scope))
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toList());
+        } catch (Exception e) {
+            log.error(String.format(
+                    "findDestinationFeatures; unable to read features for %s: %s",
+                    scope, e.getMessage()), e);
+            return new ArrayList<>();
+        }
+    }
+
+    private GroupingSyncDestinationFeature parseDestinationFeature(
+            AttributesResult result,
+            String groupName,
+            String scope) {
+        try {
+            GroupingSyncDestinationFeature feature =
+                    JsonUtil.asObject(
+                            result.getDescription(),
+                            GroupingSyncDestinationFeature.class);
+
+            if (feature == null || Boolean.TRUE.equals(feature.getHidden())) {
+                return null;
+            }
+
+            feature.setName(result.getName());
+            feature.setDescription(replaceGroupingPlaceholders(feature.getDescription(), groupName));
+            if (feature.getTooltip() != null) {
+                feature.setTooltip(replaceGroupingPlaceholders(feature.getTooltip(), groupName));
+            }
+            if (feature.getProtectedTooltip() != null) {
+                feature.setProtectedTooltip(
+                        replaceGroupingPlaceholders(feature.getProtectedTooltip(), groupName));
+            }
+            if (feature.getDisableWarning() != null) {
+                feature.setDisableWarning(
+                        replaceGroupingPlaceholders(feature.getDisableWarning(), groupName));
+            }
+
+            return feature;
+        } catch (Exception e) {
+            log.error(String.format(
+                    "findDestinationFeatures; skipping %s feature '%s': %s",
+                    scope, result.getName(), e.getMessage()), e);
+            return null;
+        }
+    }
+    private void setFeatureAssignmentState(
+            List<GroupingSyncDestination> destinations,
+            GroupAttributeResults destinationAssignments,
+            String currentUser) {
+        List<GroupAttribute> groupAttributes = destinationAssignments.getGroupAttributes();
+
+        for (GroupingSyncDestination destination : destinations) {
+            String destinationAssignmentId = groupAttributes.stream()
+                    .filter(attribute -> "group".equals(attribute.getAssignType()))
+                    .filter(attribute -> destination.getName().equals(attribute.getAttributeName()))
+                    .map(GroupAttribute::getAttributeAssignId)
+                    .findFirst()
+                    .orElse("");
+
+            destination.setSynced(!destinationAssignmentId.isEmpty());
+
+            if (destinationAssignmentId.isEmpty()) {
+                destination.getFeatures().forEach(feature -> feature.setEnabled(false));
+                continue;
+            }
+
+            try {
+                GroupAttributeResults childAssignments =
+                        grouperService.groupAttributeResultsForAssignment(
+                                currentUser, destinationAssignmentId);
+                Set<String> enabledFeatureNames = childAssignments.getGroupAttributes().stream()
+                        .filter(attribute -> "group_asgn".equals(attribute.getAssignType()))
+                        .map(GroupAttribute::getAttributeName)
+                        .collect(Collectors.toSet());
+                destination.getFeatures().forEach(feature -> feature.setEnabled(enabledFeatureNames.contains(feature.getName())));
+            } catch (RuntimeException e) {
+                log.error(String.format("setFeatureAssignmentState; unable to read features for destination '%s': %s",
+                        destination.getName(),
+                        e.getMessage()), e);
+                destination.getFeatures().forEach(feature -> feature.setEnabled(false));
+            }
+        }
     }
     /**
      * Get the group path from the groupAttributeResults, or fallback to the groupingPath if not found.
@@ -387,6 +525,7 @@ public class GroupingOwnerService {
             String text,
             String groupName) {
         return text
+                .replace("${grouping-name}", groupName)
                 .replace("${srhfgs}", groupName)
                 .replace("#${srhfgs}", "#" + groupName)
                 .replace("#uh-iam-group", "#" + groupName)
