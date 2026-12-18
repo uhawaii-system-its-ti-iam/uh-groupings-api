@@ -19,6 +19,8 @@ import java.util.Map;
 import java.util.function.IntConsumer;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.BDDMockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -29,6 +31,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import edu.hawaii.its.api.configuration.SpringBootWebApplication;
 import edu.hawaii.its.api.exception.GrouperException;
+import edu.hawaii.its.api.exception.InvalidUhIdentifierException;
 import edu.hawaii.its.api.type.AsyncJobProgress;
 import edu.hawaii.its.api.type.UhIdentifierValidationResult;
 import edu.hawaii.its.api.wrapper.Subject;
@@ -52,6 +55,14 @@ public class SubjectServiceTest {
 
     @Value("${groupings.api.grouper.person-source-id}")
     private String PERSON_SOURCE_ID;
+
+    @ParameterizedTest
+    @ValueSource(strings = { "-", "--", "test-2", "__test", "test:test", "test.test", "test@test" })
+    public void getValidUhUuidRejectsMalformedIdentifierWithoutLookup(String malformed) {
+        assertThrows(InvalidUhIdentifierException.class,
+                () -> subjectService.getValidUhUuid(TEST_USER, malformed));
+        verify(grouperService, never()).getSubjects(anyString());
+    }
 
     /**
      * Stubs the bulk lookup of identifiers in the subject source of UH people, which validateUhIdentifiers makes

@@ -218,11 +218,11 @@ public class ErrorControllerAdvice {
         ServletRequestAttributes attributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
         String path = attributes.getRequest().getRequestURI();
 
-        emailService.sendWithStack(iume, "Invalid Uh Member Exception", path);
+        // A malformed identifier is expected user input, not a server fault, so log it without emailing a stack.
+        logger.warn(String.format("Invalid UH identifier rejected; path: %s; reason: %s;", path, iume.getReason()));
         ApiError.Builder errorBuilder = new ApiError.Builder()
                 .status(HttpStatus.BAD_REQUEST)
                 .message("Invalid Uh Member Exception")
-                .stackTrace(ExceptionUtils.getStackTrace(iume))
                 .resultCode(RESULT_CODE_FAILURE)
                 .path(path);
 

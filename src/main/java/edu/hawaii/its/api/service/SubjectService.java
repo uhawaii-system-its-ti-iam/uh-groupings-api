@@ -61,7 +61,7 @@ public class SubjectService {
 
     public boolean isValidIdentifier(String currentUser, String uhIdentifier) {
         if (!isWellFormedIdentifier(uhIdentifier)) {
-            logger.warn(String.format("Malformed path input rejected from currentUser: %s;", currentUser));
+            logger.warn(String.format("Malformed UH identifier rejected from currentUser: %s;", currentUser));
             throw new InvalidUhIdentifierException("Invalid UH identifier format");
         }
         return isValidSubject(getSubject(uhIdentifier));
@@ -80,7 +80,7 @@ public class SubjectService {
                 .filter(this::isWellFormedIdentifier)
                 .toList();
         if (wellFormed.size() != uhIdentifiers.size()) {
-            logger.warn(String.format("Malformed path input rejected from currentUser: %s;", currentUser));
+            logger.warn(String.format("Malformed UH identifier rejected from currentUser: %s;", currentUser));
         }
         if (wellFormed.isEmpty()) {
             return results;
@@ -118,7 +118,7 @@ public class SubjectService {
         List<String> wellFormed = uniqueIdentifiers.stream().filter(this::isWellFormedIdentifier).toList();
 
         if (wellFormed.size() != uniqueIdentifiers.size()) {
-            logger.warn(String.format("Malformed path input rejected from currentUser: %s;", currentUser));
+            logger.warn(String.format("Malformed UH identifier rejected from currentUser: %s;", currentUser));
         }
 
         progress.start(AsyncJobProgress.Phase.VALIDATING, wellFormed.size());
